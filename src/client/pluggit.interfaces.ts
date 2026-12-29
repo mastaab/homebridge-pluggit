@@ -121,9 +121,9 @@ export enum UnitType {
 }
 
 export enum BypassState {
-  'Closed' = 0,
+  Closed = 0,
   'In process' = 1,
-  'Closing' = 32,
-  'Opening' = 64,
-  'Opened' = 255,
+  Closing = 32,
+  Opening = 64,
+  Opened = 255,
 }

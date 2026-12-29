@@ -1,6 +1,6 @@
 import { Socket } from 'net'
 import { Netmask } from 'netmask'
-import pLimit, { Limit } from 'p-limit'
+import pLimit, { type LimitFunction } from 'p-limit'
 
 export interface NetScanOptions {
   /** @default: 500 */
@@ -12,12 +12,11 @@ export interface NetScanOptions {
 
 export class NetScan {
   readonly #addresses: string[] = []
-  readonly #limited: Limit
+  readonly #limited: LimitFunction
   readonly #timeout: number
 
   constructor(
     cidr: string,
-    // eslint-disable-next-line @typescript-eslint/no-magic-numbers
     { concurrency = 500, timeout = 500 }: NetScanOptions = {},
   ) {
     this.#limited = pLimit(concurrency)
@@ -41,7 +40,7 @@ export class NetScan {
   }
 
   async #scan(ipAddress: string, port: number): Promise<string | undefined> {
-    return new Promise((resolve, _reject) => {
+    return new Promise((resolve) => {
       const socket = new Socket()
 
       socket.on('connect', () => {

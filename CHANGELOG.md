@@ -1,4 +1,14 @@
-# @busse/homebridge-pluggit
+# homebridge-pluggit
+
+## 2.0.0 (unreleased)
+
+- New standalone package, renamed from `@busse/homebridge-pluggit`. See the README for switching.
+- Needs Homebridge 2 and Node.js 22 or newer
+- Add the built-in humidity sensor as the "House Humidity" accessory
+- Outdoor T1 and exhaust T4 are now separate accessories and need to be assigned to a room again
+- Handle failed reads when refreshing the fan speed
+
+# Earlier versions as `@busse/homebridge-pluggit`
 
 ## 1.2.13
 

@@ -1,7 +1,7 @@
-import { PluggitClient } from '@busse/pluggit'
-import { PlatformAccessory, Service, WithUUID } from 'homebridge'
-import { PluggitPlatform } from './platform'
-import { REFRESH_INTERVAL } from './settings'
+import type { PluggitClient } from './client/index.js'
+import type { PlatformAccessory, Service } from 'homebridge'
+import type { PluggitPlatform } from './platform.js'
+import { REFRESH_INTERVAL } from './settings.js'
 
 export type SensorId = 'humidity' | 't1' | 't4'
 
@@ -83,7 +83,14 @@ export class PluggitSensorAccessory {
     }
   }
 
-  #getService(type: WithUUID<typeof Service>) {
-    return this.accessory.getService(type) ?? this.accessory.addService(type)
+  #getService(
+    type:
+      | typeof Service.AccessoryInformation
+      | typeof Service.HumiditySensor
+      | typeof Service.TemperatureSensor,
+  ): Service {
+    return (
+      this.accessory.getService(type) ?? this.accessory.addService(new type())
+    )
   }
 }

@@ -1,6 +1,6 @@
-import { NetScan } from '@busse/net-scan'
-import { PluggitClient } from '@busse/pluggit'
-import {
+import { NetScan } from './net-scan/index.js'
+import { PluggitClient } from './client/index.js'
+import type {
   API,
   Characteristic,
   DynamicPlatformPlugin,
@@ -10,9 +10,12 @@ import {
   Service,
 } from 'homebridge'
 import { isIP } from 'net'
-import { PluggitApAccessory } from './pluggit-ap.accessory'
-import { PluggitSensorAccessory, SensorId } from './pluggit-sensor.accessory'
-import { PLATFORM_NAME, PLUGIN_NAME } from './settings'
+import { PluggitApAccessory } from './pluggit-ap.accessory.js'
+import {
+  PluggitSensorAccessory,
+  type SensorId,
+} from './pluggit-sensor.accessory.js'
+import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
 
 export interface PluggitConfig {
   address: string
@@ -20,9 +23,8 @@ export interface PluggitConfig {
 }
 
 export class PluggitPlatform implements DynamicPlatformPlugin {
-  public readonly Service: typeof Service = this.api.hap.Service
-  public readonly Characteristic: typeof Characteristic =
-    this.api.hap.Characteristic
+  public readonly Service: typeof Service
+  public readonly Characteristic: typeof Characteristic
 
   public readonly accessories: PlatformAccessory[] = []
 
@@ -31,6 +33,9 @@ export class PluggitPlatform implements DynamicPlatformPlugin {
     public readonly config: PlatformConfig,
     public readonly api: API,
   ) {
+    this.Service = api.hap.Service
+    this.Characteristic = api.hap.Characteristic
+
     this.log.info('Finished initializing platform:', this.config.platform)
 
     this.api.on('didFinishLaunching', () => {
@@ -68,10 +73,7 @@ export class PluggitPlatform implements DynamicPlatformPlugin {
     const scanner = new NetScan(address)
     this.log.info(`Scanning network ${address} for Pluggit devices...`)
 
-    const addresses = await scanner.scan(
-      // eslint-disable-next-line @typescript-eslint/no-magic-numbers
-      502,
-    )
+    const addresses = await scanner.scan(502)
 
     this.log.info('Found Pluggit devices:', addresses.join(', '))
 

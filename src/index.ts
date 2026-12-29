@@ -1,7 +1,7 @@
-import { API } from 'homebridge'
-import { PluggitPlatform } from './platform'
-import { PLATFORM_NAME } from './settings'
+import type { API } from 'homebridge'
+import { PluggitPlatform } from './platform.js'
+import { PLATFORM_NAME } from './settings.js'
 
-export = (api: API): void => {
+export default (api: API): void => {
   api.registerPlatform(PLATFORM_NAME, PluggitPlatform)
 }

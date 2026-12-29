@@ -1,26 +1,5 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": {},
-  "exclude": [
-    "**/__mocks__",
-    "**/__test__",
-    "**/*.spec.ts",
-    "**/*.spec.tsx",
-    "**/*.test.ts",
-    "**/*.test.tsx",
-    "dist",
-    "node_modules",
-    "test"
-  ],
-  "references": [
-    {
-      "path": "../../net-scan/tsconfig.build.json"
-    },
-    {
-      "path": "../../testing/tsconfig.build.json"
-    },
-    {
-      "path": "../pluggit-client/tsconfig.build.json"
-    }
-  ]
+  "compilerOptions": { "noEmit": false, "rootDir": "src", "outDir": "dist", "declaration": true, "sourceMap": true },
+  "include": ["src"]
 }

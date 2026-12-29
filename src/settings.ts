@@ -6,6 +6,6 @@ export const PLATFORM_NAME = 'Pluggit'
 /**
  * This must match the name of your plugin as defined the package.json
  */
-export const PLUGIN_NAME = '@busse/homebridge-pluggit'
+export const PLUGIN_NAME = 'homebridge-pluggit'
 
 export const REFRESH_INTERVAL = 5000

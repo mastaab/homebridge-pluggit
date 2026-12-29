@@ -1,27 +1,48 @@
-# Pluggit Homebridge Plugin
+# homebridge-pluggit
 
-This is a [Homebridge](https://homebridge.io/) plugin that can be used to control [Pluggit ventilation units](https://www.pluggit.com/portal/en/products-functions/range-of-products/ventilation-units-1984).
+[Homebridge](https://homebridge.io/) plugin for Pluggit AP190, AP310 and AP460 ventilation units. It talks to the unit directly over Modbus TCP in the local network.
 
-## Supported Room Ventilation Systems
-
-- [Avent P190](https://www.pluggit.com/portal/en/products-functions/range-of-products/ventilation-units/avent-p190-room-ventilation-system-6209)
-- [Avent P310](https://www.pluggit.com/portal/en/products-functions/range-of-products/ventilation-units/avent-p310-room-ventilation-system-6210)
-- [Avent P460](https://www.pluggit.com/portal/en/products-functions/range-of-products/ventilation-units/avent-p460-room-ventilation-system-6211)
+It continues [`@busse/homebridge-pluggit`](https://github.com/bussedev/monorepo) by Philipp Busse, which has not been updated since 2022.
 
 ## Features
 
-- [x] Reveals the Pluggit system as a Homekit fan. The ventilation speed can be adjusted (steps `0`-`4`).
-- [x] The four temperature sensors (`T1`-`T4`) are issued as separate Homekit temperature accessories
-- [x] The outdoor (`T1`) and exhaust (`T4`) temperatures and the built-in humidity sensor (if installed) are separate accessories, so they can be placed in their own room
-- [x] Easy setup: just provide the ip address or network address of your Pluggit system
-- [x] Provide manual mode switch
-- [x] Provide away mode switch
-- [x] Filter change indication accessory
-- [ ] Provide vacation mode switch
-- [ ] Provide fireplace mode switch
+- Fan with speed levels `0`-`4`
+- Switches for manual mode and away mode
+- Supply (`T2`) and extract (`T3`) temperatures
+- Filter change indication
+- Separate accessories that can be placed in their own room:
+  - Outdoor temperature (`T1`)
+  - Exhaust temperature (`T4`)
+  - House Humidity, if the unit has a humidity sensor
 
-## Funding
+## Setup
 
-For the development of this plugin I have invested a lot of private time. If you like the plugin, I'm happy about a tip.
+Needs Homebridge 2 and Node.js 22, 24 or 26. Set the IP address of the unit, or a network to search for units:
 
-[![](https://www.paypalobjects.com/en_US/DK/i/btn/btn_donateCC_LG.gif)](https://www.paypal.com/donate/?hosted_button_id=7BJ4R7HK5A5BG)
+```json
+{
+  "platforms": [{ "platform": "Pluggit", "address": "192.168.0.123" }]
+}
+```
+
+## Switching from `@busse/homebridge-pluggit`
+
+Remove the old plugin when you install this one: both use the platform name `Pluggit` and cannot run together. Keep the `Pluggit` block in `config.json`, including `_bridge` if there is one, so that the accessories keep their rooms, names and automations.
+
+When coming from version 1.2.13 or older, `T1` and `T4` become new accessories and need to be assigned to a room again.
+
+## Development
+
+```sh
+npm install
+npm run lint
+npm run typecheck
+npm test
+npm pack
+```
+
+The tests run against a simulated unit (`test/fake-unit.ts`). The registers are described in Pluggit's document "UVC controller Modbus TCP/IP" ([archived copy](https://web.archive.org/web/2020/https://www.pluggit.com/fileserver/files/1413/609560454939420/21_08_2015_pluggit_uvc_controller_modbus_tcp_ip.pdf)).
+
+## License
+
+MIT, see [LICENSE](LICENSE). Original work by Philipp Busse.

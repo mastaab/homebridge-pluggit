@@ -1,6 +1,5 @@
-/* eslint-disable @typescript-eslint/no-magic-numbers */
 import { Socket } from 'net'
-import { ModBusConnection } from './connection-manager'
+import { ModBusConnection } from './connection-manager.js'
 import {
   BypassState,
   Components,
@@ -10,8 +9,8 @@ import {
   UnitModeRead,
   UnitModeWrite,
   UnitType,
-} from './pluggit.interfaces'
-import { Registers } from './pluggit.registers'
+} from './pluggit.interfaces.js'
+import { Registers } from './pluggit.registers.js'
 
 // https://www.pluggit.com/fileserver/files/1413/609560454939420/21_08_2015_pluggit_uvc_controller_modbus_tcp_ip.pdf
 /**

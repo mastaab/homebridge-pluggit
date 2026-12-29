@@ -1,7 +1,7 @@
-import { PluggitClient, SpeedLevel } from '@busse/pluggit'
-import { PlatformAccessory, Service } from 'homebridge'
-import { PluggitPlatform } from './platform'
-import { REFRESH_INTERVAL } from './settings'
+import type { PluggitClient, SpeedLevel } from './client/index.js'
+import type { PlatformAccessory, Service } from 'homebridge'
+import type { PluggitPlatform } from './platform.js'
+import { REFRESH_INTERVAL } from './settings.js'
 
 export class PluggitApAccessory {
   #lastSpeedLevel?: SpeedLevel
@@ -48,7 +48,6 @@ export class PluggitApAccessory {
         format: 'int',
         minValue: 0,
         maxValue: 4,
-        // eslint-disable-next-line @typescript-eslint/no-magic-numbers
         validValues: [0, 1, 2, 3, 4],
         unit: 'absolute',
       })
@@ -84,8 +83,12 @@ export class PluggitApAccessory {
     this.#removeSeparatedSensors()
     this.#createSwitches()
 
-    this.#createTemperature('Supply T2', 't2', 'getSupplyTemperatureT2')
-    this.#createTemperature('Extract T3', 't3', 'getExtractTemperatureT3')
+    this.#createTemperature('Supply T2', 't2', () =>
+      this.ap.getSupplyTemperatureT2(),
+    )
+    this.#createTemperature('Extract T3', 't3', () =>
+      this.ap.getExtractTemperatureT3(),
+    )
 
     this.#createFilterMaintenance()
 
@@ -178,7 +181,6 @@ export class PluggitApAccessory {
       .onGet(async () => {
         const remainingDays = await this.ap.getRemainingFilterDays()
 
-        // eslint-disable-next-line @typescript-eslint/no-magic-numbers
         return (remainingDays / 365) * 100
       })
   }
@@ -196,7 +198,7 @@ export class PluggitApAccessory {
     }
   }
 
-  #createTemperature(caption: string, id: string, method: keyof PluggitClient) {
+  #createTemperature(caption: string, id: string, read: () => Promise<number>) {
     const sensor = new this.platform.Service.TemperatureSensor(caption, id)
 
     const service =
@@ -205,9 +207,7 @@ export class PluggitApAccessory {
 
     service
       .getCharacteristic(this.platform.Characteristic.CurrentTemperature)
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      .onGet(() => this.ap[method]() as Promise<number>)
+      .onGet(read)
 
     service
       .getCharacteristic(this.platform.Characteristic.Name)

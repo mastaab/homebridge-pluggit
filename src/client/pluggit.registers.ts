@@ -1,5 +1,8 @@
-/* eslint-disable @typescript-eslint/no-magic-numbers */
-import { Register, RegisterCategory, RegisterType } from './pluggit.interfaces'
+import {
+  Register,
+  RegisterCategory,
+  RegisterType,
+} from './pluggit.interfaces.js'
 
 export const Registers: Register[] = [
   {
