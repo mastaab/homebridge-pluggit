@@ -88,6 +88,13 @@ export class PluggitClient {
     return this.#getActualValue('prmRamIdxT4')
   }
 
+  /**
+   * Relative humidity in %, or 0 if no humidity sensor is connected
+   */
+  async getRelativeHumidity(): Promise<number> {
+    return this.#getActualValue('prmRamIdxRh3Corrected')
+  }
+
   #mapUnitMode(value: number): string {
     return UnitModeRead[value] ?? 'Unknown'
   }

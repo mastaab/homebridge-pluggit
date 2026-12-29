@@ -100,6 +100,13 @@ export const Registers: Register[] = [
   //   type: SensorType.Float,
   // },
   {
+    id: 197,
+    name: 'prmRamIdxRh3Corrected',
+    description: 'Value of RH sensor, % (0: RH sensor not connected)',
+    category: RegisterCategory.RhSensor,
+    type: RegisterType.Int16,
+  },
+  {
     id: 101 + 1,
     name: 'prmHALTaho1',
     description: 'Fan1 rpm',

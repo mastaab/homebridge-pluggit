@@ -11,6 +11,7 @@ import {
 } from 'homebridge'
 import { isIP } from 'net'
 import { PluggitApAccessory } from './pluggit-ap.accessory'
+import { PluggitSensorAccessory, SensorId } from './pluggit-sensor.accessory'
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings'
 
 export interface PluggitConfig {
@@ -82,25 +83,69 @@ export class PluggitPlatform implements DynamicPlatformPlugin {
   async handleDiscoveredDevice(ipAddress: string): Promise<void> {
     const pluggit = new PluggitClient(ipAddress)
 
-    const uuid = this.api.hap.uuid.generate(await pluggit.getMacAddress())
+    const macAddress = await pluggit.getMacAddress()
+    const displayName = `${await pluggit.getSystemName()} (${await pluggit.getUnitType()}, ${macAddress})`
 
-    const existingAccessory = this.accessories.find(
-      (accessory) => accessory.UUID === uuid,
+    this.#publishAccessory(
+      displayName,
+      macAddress,
+      (accessory) => new PluggitApAccessory(this, accessory, pluggit),
     )
 
-    const displayName = `${await pluggit.getSystemName()} (${await pluggit.getUnitType()}, ${await pluggit.getMacAddress()})`
+    this.#publishSensor('Outdoor T1', macAddress, pluggit, 't1')
+    this.#publishSensor('Exhaust T4', macAddress, pluggit, 't4')
+
+    // The humidity sensor is optional, the unit reports 0 if it is not connected.
+    // A known sensor is kept, as a single reading of 0 does not mean it is gone.
+    if (
+      this.#findAccessory(`${macAddress}-humidity`) ||
+      (await pluggit.getRelativeHumidity()) > 0
+    ) {
+      this.#publishSensor('House Humidity', macAddress, pluggit, 'humidity')
+    } else {
+      this.log.info('No humidity sensor detected')
+    }
+  }
+
+  #publishSensor(
+    displayName: string,
+    macAddress: string,
+    pluggit: PluggitClient,
+    id: SensorId,
+  ) {
+    this.#publishAccessory(
+      displayName,
+      `${macAddress}-${id}`,
+      (accessory) => new PluggitSensorAccessory(this, accessory, pluggit, id),
+    )
+  }
+
+  #findAccessory(uniqueId: string) {
+    const uuid = this.api.hap.uuid.generate(uniqueId)
+    return this.accessories.find((accessory) => accessory.UUID === uuid)
+  }
+
+  #publishAccessory(
+    displayName: string,
+    uniqueId: string,
+    setup: (accessory: PlatformAccessory) => unknown,
+  ) {
+    const existingAccessory = this.#findAccessory(uniqueId)
 
     if (existingAccessory) {
       this.log.info(`Restoring existing accessory from cache: ${displayName}`)
 
-      new PluggitApAccessory(this, existingAccessory, pluggit)
+      setup(existingAccessory)
+      this.api.updatePlatformAccessories([existingAccessory])
     } else {
-      this.log.info(`Adding new accessory:  ${displayName})`)
+      this.log.info(`Adding new accessory: ${displayName}`)
 
-      const accessory = new this.api.platformAccessory(displayName, uuid)
+      const accessory = new this.api.platformAccessory(
+        displayName,
+        this.api.hap.uuid.generate(uniqueId),
+      )
 
-      new PluggitApAccessory(this, accessory, pluggit)
-
+      setup(accessory)
       this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [
         accessory,
       ])

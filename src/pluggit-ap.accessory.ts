@@ -1,5 +1,5 @@
 import { PluggitClient, SpeedLevel } from '@busse/pluggit'
-import { PlatformAccessory } from 'homebridge'
+import { PlatformAccessory, Service } from 'homebridge'
 import { PluggitPlatform } from './platform'
 import { REFRESH_INTERVAL } from './settings'
 
@@ -76,24 +76,31 @@ export class PluggitApAccessory {
       .getCharacteristic(Name)
       .onGet(async () => this.ap.getSystemName())
 
-    setInterval(() => {
-      void this.ap
-        .getSpeedLevel()
-        .then((speedLevel) =>
-          fanService.updateCharacteristic(RotationSpeed, speedLevel),
-        )
-    }, REFRESH_INTERVAL)
+    setInterval(
+      () => void this.#refreshSpeedLevel(fanService),
+      REFRESH_INTERVAL,
+    )
 
+    this.#removeSeparatedSensors()
     this.#createSwitches()
 
-    this.#createTemperature('Outdoor T1', 't1', 'getOutdoorTemperatureT1')
     this.#createTemperature('Supply T2', 't2', 'getSupplyTemperatureT2')
     this.#createTemperature('Extract T3', 't3', 'getExtractTemperatureT3')
-    this.#createTemperature('Exhaust T4', 't4', 'getExhaustTemperatureT4')
 
     this.#createFilterMaintenance()
 
     fanService.setPrimaryService(true)
+  }
+
+  async #refreshSpeedLevel(service: Service) {
+    try {
+      service.updateCharacteristic(
+        this.platform.Characteristic.RotationSpeed,
+        await this.ap.getSpeedLevel(),
+      )
+    } catch (error) {
+      this.platform.log.debug('Failed to refresh speed level:', error)
+    }
   }
 
   #createSwitches() {
@@ -174,6 +181,19 @@ export class PluggitApAccessory {
         // eslint-disable-next-line @typescript-eslint/no-magic-numbers
         return (remainingDays / 365) * 100
       })
+  }
+
+  /**
+   * T1 and T4 were part of this accessory before they got their own accessories
+   */
+  #removeSeparatedSensors() {
+    for (const id of ['t1', 't4']) {
+      const service = this.accessory.services.find((s) => s.subtype === id)
+
+      if (service) {
+        this.accessory.removeService(service)
+      }
+    }
   }
 
   #createTemperature(caption: string, id: string, method: keyof PluggitClient) {

@@ -12,6 +12,7 @@ This is a [Homebridge](https://homebridge.io/) plugin that can be used to contro
 
 - [x] Reveals the Pluggit system as a Homekit fan. The ventilation speed can be adjusted (steps `0`-`4`).
 - [x] The four temperature sensors (`T1`-`T4`) are issued as separate Homekit temperature accessories
+- [x] The outdoor (`T1`) and exhaust (`T4`) temperatures and the built-in humidity sensor (if installed) are separate accessories, so they can be placed in their own room
 - [x] Easy setup: just provide the ip address or network address of your Pluggit system
 - [x] Provide manual mode switch
 - [x] Provide away mode switch
