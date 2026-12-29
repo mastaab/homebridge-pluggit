@@ -167,6 +167,28 @@ describe('fan', () => {
     )
   })
 
+  const switchOn = (fan: hap.Service) =>
+    fan.getCharacteristic(Characteristic.Active).handleSetRequest(1)
+
+  it('switches on at the last speed', async () => {
+    const { fan } = await setup()
+
+    unit.set(Address.speedLevel, [3])
+    await fan().getCharacteristic(Characteristic.Active).handleSetRequest(0)
+    expect(unit.writes.at(-1)?.values).toEqual([0, 0])
+
+    await switchOn(fan())
+    expect(unit.writes.at(-1)?.values).toEqual([3, 0])
+  })
+
+  it('switches on at level 1 if the last speed is unknown', async () => {
+    unit.set(Address.speedLevel, [0])
+    const { fan } = await setup()
+
+    await switchOn(fan())
+    expect(unit.writes.at(-1)?.values).toEqual([1, 0])
+  })
+
   it('survives failed refreshes', async () => {
     const { log } = await setup()
     const { PluggitClient } = await import('../src/client/index.js')

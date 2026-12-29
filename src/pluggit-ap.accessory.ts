@@ -4,7 +4,8 @@ import type { PluggitPlatform } from './platform.js'
 import { REFRESH_INTERVAL } from './settings.js'
 
 export class PluggitApAccessory {
-  #lastSpeedLevel?: SpeedLevel
+  /** The speed to use when the fan is switched on again */
+  #lastSpeedLevel: SpeedLevel = 1
 
   constructor(
     private readonly platform: PluggitPlatform,
@@ -53,7 +54,7 @@ export class PluggitApAccessory {
       })
       .onGet(() => ap.getSpeedLevel())
       .onSet(async (value) => {
-        this.#lastSpeedLevel = value as SpeedLevel
+        this.#rememberSpeedLevel(value as number)
         await this.ap.setSpeedLevel(value as SpeedLevel)
       })
 
@@ -64,9 +65,9 @@ export class PluggitApAccessory {
         const currentSpeedLevel = await ap.getSpeedLevel()
 
         if (value === 1 && currentSpeedLevel === 0) {
-          // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-          await this.ap.setSpeedLevel(this.#lastSpeedLevel!)
+          await this.ap.setSpeedLevel(this.#lastSpeedLevel)
         } else if (value === 0 && currentSpeedLevel > 0) {
+          this.#rememberSpeedLevel(currentSpeedLevel)
           await this.ap.setSpeedLevel(0)
         }
       })
@@ -95,11 +96,20 @@ export class PluggitApAccessory {
     fanService.setPrimaryService(true)
   }
 
+  #rememberSpeedLevel(speedLevel: number) {
+    if (speedLevel > 0) {
+      this.#lastSpeedLevel = speedLevel as SpeedLevel
+    }
+  }
+
   async #refreshSpeedLevel(service: Service) {
     try {
+      const speedLevel = await this.ap.getSpeedLevel()
+
+      this.#rememberSpeedLevel(speedLevel)
       service.updateCharacteristic(
         this.platform.Characteristic.RotationSpeed,
-        await this.ap.getSpeedLevel(),
+        speedLevel,
       )
     } catch (error) {
       this.platform.log.debug('Failed to refresh speed level:', error)

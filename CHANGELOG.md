@@ -7,6 +7,7 @@
 - Add the built-in humidity sensor as the "House Humidity" accessory
 - Outdoor T1 and exhaust T4 are now separate accessories and need to be assigned to a room again
 - Handle failed reads when refreshing the fan speed
+- Switch the fan on at its last speed, or at level 1 if that is unknown. Before, it could stay off after a restart.
 
 # Earlier versions as `@busse/homebridge-pluggit`
 
