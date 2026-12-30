@@ -3,6 +3,9 @@ import type { PlatformAccessory, Service } from 'homebridge'
 import type { PluggitPlatform } from './platform.js'
 import { REFRESH_INTERVAL } from './settings.js'
 
+/** Home shows the speed in percent, the unit has the levels 1-4 */
+const PERCENT_PER_LEVEL = 25
+
 export class PluggitApAccessory {
   /** The speed to use when the fan is switched on again */
   #lastSpeedLevel: SpeedLevel = 1
@@ -46,21 +49,30 @@ export class PluggitApAccessory {
     fanService
       .getCharacteristic(RotationSpeed)
       .setProps({
-        format: 'int',
+        format: 'float',
+        unit: 'percentage',
         minValue: 0,
-        maxValue: 4,
-        validValues: [0, 1, 2, 3, 4],
-        unit: 'absolute',
+        maxValue: 100,
+        minStep: PERCENT_PER_LEVEL,
+        // Clears the levels 0-4 that earlier versions left in the cache
+        validValues: null as unknown as undefined,
       })
-      .onGet(() => ap.getSpeedLevel())
+      .onGet(async () => {
+        this.#rememberSpeedLevel(await this.ap.getSpeedLevel())
+        return this.#lastSpeedLevel * PERCENT_PER_LEVEL
+      })
       .onSet(async (value) => {
-        this.#rememberSpeedLevel(value as number)
-        await this.ap.setSpeedLevel(value as SpeedLevel)
+        const percent = value as number
+        const speedLevel =
+          percent > 0 ? Math.max(1, Math.round(percent / PERCENT_PER_LEVEL)) : 0
+
+        this.#rememberSpeedLevel(speedLevel)
+        await this.ap.setSpeedLevel(speedLevel as SpeedLevel)
       })
 
     fanService
       .getCharacteristic(Active)
-      .onGet(() => this.ap.getSpeedLevel().then((speedLevel) => speedLevel > 0))
+      .onGet(async () => ((await this.ap.getSpeedLevel()) > 0 ? 1 : 0))
       .onSet(async (value) => {
         const currentSpeedLevel = await ap.getSpeedLevel()
 
@@ -108,8 +120,14 @@ export class PluggitApAccessory {
 
       this.#rememberSpeedLevel(speedLevel)
       service.updateCharacteristic(
+        this.platform.Characteristic.Active,
+        speedLevel > 0 ? 1 : 0,
+      )
+      // Keeps the last speed while the fan is off. With a speed of 0, Home
+      // switches the fan on at 100 %.
+      service.updateCharacteristic(
         this.platform.Characteristic.RotationSpeed,
-        speedLevel,
+        this.#lastSpeedLevel * PERCENT_PER_LEVEL,
       )
     } catch (error) {
       this.platform.log.debug('Failed to refresh speed level:', error)

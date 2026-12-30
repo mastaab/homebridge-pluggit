@@ -8,7 +8,7 @@ This is an independent project. It is not affiliated with, endorsed by or suppor
 
 ## Features
 
-- Fan with speed levels `0`-`4`
+- Fan: 25, 50, 75 and 100 % are the speed levels `1`-`4` of the unit
 - Switches for manual mode and away mode
 - Supply (`T2`) and extract (`T3`) temperatures
 - Filter change indication

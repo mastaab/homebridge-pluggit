@@ -7,6 +7,8 @@
 - Add the built-in humidity sensor as the "House Humidity" accessory
 - Outdoor T1 and exhaust T4 are now separate accessories and need to be assigned to a room again
 - Handle failed reads when refreshing the fan speed
+- Show the fan speed as 25, 50, 75 and 100 % instead of 1-4 %. Scenes and automations that set the speed need to be updated.
+- Keep the last speed while the fan is off, so that Home does not switch it on at 100 %
 - Switch the fan on at its last speed, or at level 1 if that is unknown. Before, it could stay off after a restart.
 
 # Earlier versions as `@busse/homebridge-pluggit`

@@ -155,38 +155,101 @@ describe('humidity', () => {
 })
 
 describe('fan', () => {
+  const { Active, RotationSpeed } = Characteristic
+  const refresh = () => intervals.forEach((fn) => fn())
+  const written = () => unit.writes.map(({ values }) => values[0])
+
+  it.each([
+    [1, 25],
+    [2, 50],
+    [3, 75],
+    [4, 100],
+  ])('shows level %i as %i percent', async (level, percent) => {
+    unit.set(Address.speedLevel, [level])
+    const { fan } = await setup()
+    const speed = fan().getCharacteristic(RotationSpeed)
+
+    expect(await speed.handleGetRequest()).toBe(percent)
+    await speed.handleSetRequest(percent)
+    expect(written()).toEqual([level])
+  })
+
+  it('never turns a low percentage into off', async () => {
+    const { fan } = await setup()
+
+    await fan().getCharacteristic(RotationSpeed).handleSetRequest(4)
+    expect(written()).toEqual([1])
+  })
+
+  it('replaces the 0-4 range of a fan cached by an earlier version', async () => {
+    const { accessories, fan } = await setup()
+    fan()
+      .getCharacteristic(RotationSpeed)
+      .setProps({
+        format: 'int',
+        unit: 'absolute',
+        maxValue: 4,
+        minStep: 1,
+        validValues: [0, 1, 2, 3, 4],
+      })
+
+    const restored = await setup(accessories)
+    const speed = restored.fan().getCharacteristic(RotationSpeed)
+    expect(speed.props).toMatchObject({
+      unit: 'percentage',
+      minValue: 0,
+      maxValue: 100,
+      minStep: 25,
+    })
+    expect(speed.props.validValues).toBeUndefined()
+    await speed.handleSetRequest(75)
+    expect(written()).toEqual([3])
+  })
+
   it('is refreshed without a request', async () => {
     const { fan } = await setup()
 
     unit.set(Address.speedLevel, [4])
-    intervals.forEach((refresh) => refresh())
+    refresh()
     await vi.waitFor(() =>
-      expect(fan().getCharacteristic(Characteristic.RotationSpeed).value).toBe(
-        4,
-      ),
+      expect(fan().getCharacteristic(RotationSpeed).value).toBe(100),
     )
+    expect(fan().getCharacteristic(Active).value).toBe(1)
   })
 
-  const switchOn = (fan: hap.Service) =>
-    fan.getCharacteristic(Characteristic.Active).handleSetRequest(1)
-
-  it('switches on at the last speed', async () => {
-    const { fan } = await setup()
-
+  // Home switches the fan on at 100 % if the speed is 0 while it is off
+  it('keeps showing the last speed while it is off', async () => {
     unit.set(Address.speedLevel, [3])
-    await fan().getCharacteristic(Characteristic.Active).handleSetRequest(0)
-    expect(unit.writes.at(-1)?.values).toEqual([0, 0])
+    const { fan } = await setup()
+    const active = fan().getCharacteristic(Active)
+    const speed = fan().getCharacteristic(RotationSpeed)
 
-    await switchOn(fan())
-    expect(unit.writes.at(-1)?.values).toEqual([3, 0])
+    await active.handleSetRequest(0)
+    refresh()
+    await vi.waitFor(() => expect(speed.value).toBe(75))
+    expect(await speed.handleGetRequest()).toBe(75)
+    expect(await active.handleGetRequest()).toBe(0)
+
+    await active.handleSetRequest(1)
+    expect(written()).toEqual([0, 3])
+  })
+
+  it('switches on at the last speed after the slider was moved to 0', async () => {
+    const { fan } = await setup()
+    const speed = fan().getCharacteristic(RotationSpeed)
+
+    await speed.handleSetRequest(75)
+    await speed.handleSetRequest(0)
+    await fan().getCharacteristic(Active).handleSetRequest(1)
+    expect(written()).toEqual([3, 0, 3])
   })
 
   it('switches on at level 1 if the last speed is unknown', async () => {
     unit.set(Address.speedLevel, [0])
     const { fan } = await setup()
 
-    await switchOn(fan())
-    expect(unit.writes.at(-1)?.values).toEqual([1, 0])
+    await fan().getCharacteristic(Active).handleSetRequest(1)
+    expect(written()).toEqual([1])
   })
 
   it('survives failed refreshes', async () => {
