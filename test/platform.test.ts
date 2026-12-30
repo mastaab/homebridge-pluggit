@@ -335,6 +335,37 @@ describe('modes', () => {
     expect(modes()).toEqual([Manual, Demand])
   })
 
+  it('shows only the mode that is running', async () => {
+    unit.selectMode(Demand)
+    const { on, fan } = await setupModes()
+    const target = fan(TargetFanState as unknown as typeof Active)
+    const shown = async () =>
+      Promise.all(
+        ['automatic', 'weekProgram', 'away'].map((id) =>
+          on(id).handleGetRequest(),
+        ),
+      )
+    expect(await shown()).toEqual([true, false, false])
+
+    await on('weekProgram').handleSetRequest(true)
+    expect(await shown()).toEqual([false, true, false])
+    // Home only knows manual and automatic for a fan
+    expect(await target.handleGetRequest()).toBe(1)
+
+    await on('automatic').handleSetRequest(false)
+    expect(await shown()).toEqual([false, true, false])
+
+    await on('away').handleSetRequest(true)
+    expect(await shown()).toEqual([false, false, true])
+
+    await on('automatic').handleSetRequest(true)
+    expect(await shown()).toEqual([true, false, false])
+
+    await on('automatic').handleSetRequest(false)
+    expect(await shown()).toEqual([false, false, false])
+    expect(await target.handleGetRequest()).toBe(0)
+  })
+
   it('replaces the manual switch of earlier versions', async () => {
     const { find, accessories } = await setupModes()
     find('Ventilation unit').addService(new Service.Switch('Manual', 'manual'))
@@ -437,15 +468,17 @@ describe('modes', () => {
     'returns from manual to mode %i, also after a restart',
     async (mode) => {
       unit.selectMode(mode)
-      const { on, accessories, find } = await setupModes()
+      const { fan, accessories, find } = await setupModes()
       refresh()
       await vi.waitFor(() =>
         expect(find('Ventilation unit').context['automaticMode']).toBe(mode),
       )
-      await on('automatic').handleSetRequest(false)
+      await fan(TargetFanState as unknown as typeof Active).handleSetRequest(0)
 
       const restarted = await setupModes({}, accessories)
-      await restarted.on('automatic').handleSetRequest(true)
+      await restarted
+        .fan(TargetFanState as unknown as typeof Active)
+        .handleSetRequest(1)
       expect(modes()).toEqual([Manual, mode])
     },
   )
@@ -457,9 +490,9 @@ describe('modes', () => {
     'leaves manual at %i %% humidity, mode %i, if no other is known',
     async (humidity, mode) => {
       unit.set(Address.humidity, [humidity])
-      const { on } = await setupModes()
+      const { fan } = await setupModes()
 
-      await on('automatic').handleSetRequest(true)
+      await fan(TargetFanState as unknown as typeof Active).handleSetRequest(1)
       expect(modes()).toEqual([mode])
     },
   )
@@ -488,7 +521,7 @@ describe('modes', () => {
     await fan(Active).handleSetRequest(0)
     await fan(Active).handleSetRequest(1)
     expect(log.info.mock.calls.flat()).toEqual([
-      'disable Automatic',
+      'enable manual mode',
       'enable Automatic',
       'set the fan speed to level 3',
       'enable manual mode to set the fan speed',
@@ -555,7 +588,7 @@ describe('modes', () => {
     unit.selectMode(WeekProgram)
     refresh()
     await vi.waitFor(() => expect(on('weekProgram').value).toBe(true))
-    expect(on('automatic').value).toBe(true)
+    expect(on('automatic').value).toBe(false)
   })
 })
 

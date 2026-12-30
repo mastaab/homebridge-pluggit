@@ -9,7 +9,7 @@
 - Handle failed reads when refreshing the fan speed
 - Add the automatic/manual setting of the fan, and switches for week program, night mode and manual bypass
 - Give the switches and sensors of the unit their names in Home
-- Replace the switch for manual mode with one for automatic operation, where off is manual mode, and add a setting to remove it. Scenes and automations that use the old switch need to be updated.
+- Replace the switch for manual mode with one for automatic operation (demand mode), and add a setting to remove it. Scenes and automations that use the old switch need to be updated.
 - Add optional switches for fireplace and summer mode
 - Add an alarm sensor and the filter reset
 - Log all changes made from Home

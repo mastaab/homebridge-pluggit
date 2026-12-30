@@ -169,8 +169,12 @@ export class PluggitApAccessory {
             return
           }
 
-          this.platform.log.info(`${value ? 'enable' : 'disable'} Automatic`)
-          await (value ? this.#enableAutomaticMode() : this.ap.setManualMode())
+          if (value) {
+            await this.#enableAutomaticMode()
+          } else {
+            this.platform.log.info('enable manual mode')
+            await this.ap.setManualMode()
+          }
         }),
       )
 
@@ -277,8 +281,13 @@ export class PluggitApAccessory {
     const known = this.accessory.context['automaticMode'] as
       UnitModeWrite | undefined
 
+    const mode = known ?? (await this.#getDefaultAutomaticMode())
+
     this.#resumeMode = undefined
-    await this.ap.setUnitMode(known ?? (await this.#getDefaultAutomaticMode()))
+    this.platform.log.info(
+      `enable ${mode === UnitModeWrite.WeekProgram ? 'Week Program' : 'Automatic'}`,
+    )
+    await this.ap.setUnitMode(mode)
   }
 
   /** The demand mode needs a sensor */
@@ -357,8 +366,12 @@ export class PluggitApAccessory {
 
     if (automaticSwitch) {
       this.#createSwitch('Automatic', 'automatic', {
-        isOn: (status) => !isManual(status),
-        on: () => this.#enableAutomaticMode(),
+        // The week program has its own switch
+        isOn: (status) => getAutomaticMode(status) === UnitModeWrite.Demand,
+        on: async () => {
+          this.#resumeMode = undefined
+          await this.ap.setUnitMode(UnitModeWrite.Demand)
+        },
         off: () => this.ap.setManualMode(),
       })
     } else {

@@ -16,7 +16,7 @@
         "title": "Automatic switch",
         "type": "boolean",
         "default": true,
-        "description": "Shows a separate switch for automatic operation. Off is manual mode. The fan has the same setting as Automatic/Manual. Automations that use the switch stop working when it is removed."
+        "description": "Shows a switch for the demand mode, which needs a sensor in the unit. Switching it off enables manual mode. Automations that use the switch stop working when it is removed."
       },
       "fireplaceMode": {
         "title": "Fireplace switch",
