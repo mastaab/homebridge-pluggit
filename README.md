@@ -32,6 +32,7 @@ Needs Homebridge 2 and Node.js 22, 24 or 26. Set the IP address of the unit, or 
 
 Optional settings:
 
+- `manualSwitch`: `false` removes the switch for manual mode. The fan has the same setting as Automatic/Manual.
 - `fireplaceMode`: `true` adds a switch that creates overpressure for a limited time.
 - `summerMode`: `true` adds a switch that runs only the exhaust fan. This creates negative pressure: do not use it with a stove or an open fireplace, as it can draw combustion gases into the house.
 

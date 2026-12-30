@@ -8,6 +8,8 @@
 - Outdoor T1 and exhaust T4 are now separate accessories and need to be assigned to a room again
 - Handle failed reads when refreshing the fan speed
 - Add the automatic/manual setting of the fan, and switches for week program, night mode and manual bypass
+- Give the switches and sensors of the unit their names in Home
+- Add a setting to remove the switch for manual mode
 - Add optional switches for fireplace and summer mode
 - Add an alarm sensor and the filter reset
 - Return to the previous automatic mode when manual mode is switched off. Before, the unit always changed to the week program.

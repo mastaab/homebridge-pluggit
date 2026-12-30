@@ -15,6 +15,7 @@ const PERCENT_PER_LEVEL = 25
 
 export interface UnitOptions {
   hasBypass: boolean
+  manualSwitch: boolean
   fireplaceMode: boolean
   summerMode: boolean
 }
@@ -337,12 +338,22 @@ export class PluggitApAccessory {
     }
   }
 
-  #createSwitches({ hasBypass, fireplaceMode, summerMode }: UnitOptions) {
-    this.#createSwitch('Manual', 'manual', {
-      isOn: isManual,
-      on: () => this.ap.setManualMode(),
-      off: () => this.#enableAutomaticMode(),
-    })
+  #createSwitches({
+    hasBypass,
+    manualSwitch,
+    fireplaceMode,
+    summerMode,
+  }: UnitOptions) {
+    if (manualSwitch) {
+      this.#createSwitch('Manual', 'manual', {
+        isOn: isManual,
+        on: () => this.ap.setManualMode(),
+        off: () => this.#enableAutomaticMode(),
+      })
+    } else {
+      this.#removeService('manual')
+    }
+
     this.#createSwitch('Away', 'away', {
       isOn: ({ state }) => state === UnitModeRead.Away,
       on: () => this.ap.setAway(),
@@ -401,9 +412,11 @@ export class PluggitApAccessory {
     id: string,
     { isOn, on, off }: Pick<ModeSwitch, 'isOn'> & Record<'on' | 'off', Action>,
   ) {
+    const { Switch } = this.platform.Service
     const service =
-      this.accessory.services.find((s) => s.subtype === id) ??
-      this.accessory.addService(new this.platform.Service.Switch(caption, id))
+      this.#findService(id) ?? this.#addService(new Switch(caption, id))
+
+    this.#setName(service, caption)
 
     service
       .getCharacteristic(this.platform.Characteristic.On)
@@ -424,11 +437,12 @@ export class PluggitApAccessory {
   }
 
   #createAlarm() {
+    const { ContactSensor } = this.platform.Service
     const service =
-      this.accessory.services.find((s) => s.subtype === 'alarm') ??
-      this.accessory.addService(
-        new this.platform.Service.ContactSensor('Alarm', 'alarm'),
-      )
+      this.#findService('alarm') ??
+      this.#addService(new ContactSensor('Alarm', 'alarm'))
+
+    this.#setName(service, 'Alarm')
 
     service
       .getCharacteristic(this.platform.Characteristic.ContactSensorState)
@@ -444,8 +458,8 @@ export class PluggitApAccessory {
     )
 
     const service =
-      this.accessory.services.find((s) => s.subtype === 'filterMaintenance') ??
-      this.accessory.addService(filterMaintenance)
+      this.#findService('filterMaintenance') ??
+      this.#addService(filterMaintenance)
 
     service
       .getCharacteristic(this.platform.Characteristic.FilterChangeIndication)
@@ -486,19 +500,39 @@ export class PluggitApAccessory {
   }
 
   #removeService(id: string) {
-    const service = this.accessory.services.find((s) => s.subtype === id)
+    const service = this.#findService(id)
 
     if (service) {
       this.accessory.removeService(service)
     }
   }
 
+  #findService(id: string) {
+    return this.accessory.services.find((s) => s.subtype === id)
+  }
+
+  #addService(service: Service) {
+    this.#setName(service, service.displayName)
+    return this.accessory.addService(service)
+  }
+
+  /**
+   * Home shows the name of the accessory for a service without a ConfiguredName.
+   * It also writes a changed name there, which must not be overwritten.
+   */
+  #setName(service: Service, name: string) {
+    const { ConfiguredName } = this.platform.Characteristic
+
+    if (!service.testCharacteristic(ConfiguredName)) {
+      service.addOptionalCharacteristic(ConfiguredName)
+      service.updateCharacteristic(ConfiguredName, name)
+    }
+  }
+
   #createTemperature(caption: string, id: string, read: () => Promise<number>) {
     const sensor = new this.platform.Service.TemperatureSensor(caption, id)
 
-    const service =
-      this.accessory.services.find((s) => s.subtype === id) ??
-      this.accessory.addService(sensor)
+    const service = this.#findService(id) ?? this.#addService(sensor)
 
     service
       .getCharacteristic(this.platform.Characteristic.CurrentTemperature)

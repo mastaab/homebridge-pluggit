@@ -323,6 +323,53 @@ describe('modes', () => {
     expect(modes()).toEqual([start, end])
   })
 
+  it('names the switches for Home and keeps names that were changed', async () => {
+    const names = (accessory: PlatformAccessory) =>
+      Object.fromEntries(
+        accessory.services
+          .filter((s) => s.testCharacteristic(Characteristic.ConfiguredName))
+          .map((s) => [
+            s.subtype,
+            s.getCharacteristic(Characteristic.ConfiguredName).value,
+          ]),
+      )
+    const { find, service, accessories } = await setupModes()
+    expect(names(find('Ventilation unit'))).toEqual({
+      manual: 'Manual',
+      away: 'Away',
+      weekProgram: 'Week Program',
+      nightMode: 'Night Mode',
+      bypass: 'Bypass',
+      t2: 'Supply T2',
+      t3: 'Extract T3',
+      filterMaintenance: 'Pluggit Filter',
+      alarm: 'Alarm',
+    })
+
+    await service('nightMode')
+      ?.getCharacteristic(Characteristic.ConfiguredName)
+      .handleSetRequest('Nachtmodus')
+    const restarted = await setupModes({}, accessories)
+    expect(names(restarted.find('Ventilation unit'))).toMatchObject({
+      nightMode: 'Nachtmodus',
+    })
+  })
+
+  it('names switches that were cached without a name for Home', async () => {
+    const { service, accessories } = await setupModes()
+    const bypass = service('bypass')
+    bypass?.removeCharacteristic(
+      bypass.getCharacteristic(Characteristic.ConfiguredName),
+    )
+
+    const restarted = await setupModes({}, accessories)
+    expect(
+      restarted
+        .service('bypass')
+        ?.getCharacteristic(Characteristic.ConfiguredName).value,
+    ).toBe('Bypass')
+  })
+
   it('leaves the mode alone when a mode that is not running is ended', async () => {
     unit.selectMode(Demand)
     const { on } = await setupModes({ fireplaceMode: true, summerMode: true })
@@ -341,6 +388,22 @@ describe('modes', () => {
     expect(disabled.service('fireplace')).toBeUndefined()
     expect(disabled.service('summer')).toBeUndefined()
     expect(schema.schema.properties.summerMode.default).toBe(false)
+  })
+
+  it('removes the manual switch only if that is configured', async () => {
+    const shown = await setupModes()
+    expect(shown.service('manual')).toBeDefined()
+    expect(schema.schema.properties.manualSwitch.default).toBe(true)
+
+    const { service, fan } = await setupModes(
+      { manualSwitch: false },
+      shown.accessories,
+    )
+    expect(service('manual')).toBeUndefined()
+    expect(service('away')).toBeDefined()
+
+    await fan(TargetFanState as unknown as typeof Active).handleSetRequest(1)
+    expect(unit.state).toBe(2)
   })
 
   it('has no bypass switch if the unit has no bypass', async () => {

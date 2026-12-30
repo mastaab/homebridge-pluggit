@@ -12,6 +12,12 @@
         "placeholder": "e.g. 192.168.0.123 or 192.168.0.0/24",
         "description": "To activate the plugin, either an IP or a network address must be specified."
       },
+      "manualSwitch": {
+        "title": "Manual switch",
+        "type": "boolean",
+        "default": true,
+        "description": "Shows a separate switch for manual mode. The fan has the same setting as Automatic/Manual. Automations that use the switch stop working when it is removed."
+      },
       "fireplaceMode": {
         "title": "Fireplace switch",
         "type": "boolean",
