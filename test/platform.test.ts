@@ -476,6 +476,27 @@ describe('modes', () => {
     expect(unit.state).toBe(2)
   })
 
+  it('logs changes made on the fan', async () => {
+    unit.selectMode(Demand)
+    const { fan, log } = await setupModes()
+    const target = fan(TargetFanState as unknown as typeof Active)
+    log.info.mockClear()
+
+    await target.handleSetRequest(0)
+    await target.handleSetRequest(1)
+    await fan(RotationSpeed).handleSetRequest(75)
+    await fan(Active).handleSetRequest(0)
+    await fan(Active).handleSetRequest(1)
+    expect(log.info.mock.calls.flat()).toEqual([
+      'disable Automatic',
+      'enable Automatic',
+      'set the fan speed to level 3',
+      'enable manual mode to set the fan speed',
+      'switch the fan off',
+      'switch the fan on',
+    ])
+  })
+
   it('enables manual mode to set the speed', async () => {
     unit.selectMode(Demand)
     const { fan } = await setupModes()

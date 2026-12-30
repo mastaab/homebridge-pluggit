@@ -12,6 +12,7 @@
 - Replace the switch for manual mode with one for automatic operation, where off is manual mode, and add a setting to remove it. Scenes and automations that use the old switch need to be updated.
 - Add optional switches for fireplace and summer mode
 - Add an alarm sensor and the filter reset
+- Log all changes made from Home
 - Return to the previous automatic mode when manual mode is switched off. Before, the unit always changed to the week program.
 - Enable manual mode when the fan speed is set, as the unit ignores it in other modes
 - Show the fan speed as 25, 50, 75 and 100 % instead of 1-4 %. Scenes and automations that set the speed need to be updated.

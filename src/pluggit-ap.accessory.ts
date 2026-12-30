@@ -148,6 +148,7 @@ export class PluggitApAccessory {
 
           this.#rememberSpeedLevel(speedLevel)
           this.#resumeMode = undefined
+          this.platform.log.info(`set the fan speed to level ${speedLevel}`)
           await this.#setSpeedLevel(speedLevel)
         }),
       )
@@ -168,6 +169,7 @@ export class PluggitApAccessory {
             return
           }
 
+          this.platform.log.info(`${value ? 'enable' : 'disable'} Automatic`)
           await (value ? this.#enableAutomaticMode() : this.ap.setManualMode())
         }),
       )
@@ -251,6 +253,7 @@ export class PluggitApAccessory {
 
     this.#rememberSpeedLevel(status.speedLevel)
     this.#resumeMode = getAutomaticMode(status)
+    this.platform.log.info('switch the fan off')
     await this.#setSpeedLevel(0)
   }
 
@@ -258,6 +261,8 @@ export class PluggitApAccessory {
     if ((await this.ap.getSpeedLevel()) > 0) {
       return
     }
+
+    this.platform.log.info('switch the fan on')
 
     if (this.#resumeMode) {
       await this.ap.setUnitMode(this.#resumeMode)
