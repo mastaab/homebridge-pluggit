@@ -4,6 +4,8 @@
 
 It continues [`@busse/homebridge-pluggit`](https://github.com/bussedev/monorepo) by Philipp Busse, which has not been updated since 2022.
 
+This is an independent project. It is not affiliated with, endorsed by or supported by Pluggit.
+
 ## Features
 
 - Fan with speed levels `0`-`4`
