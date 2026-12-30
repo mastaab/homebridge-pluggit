@@ -103,6 +103,24 @@ export class PluggitClient {
     return this.#mapUnitMode(value)
   }
 
+  /** The number of the current mode, see UnitModeRead */
+  async getUnitState(): Promise<UnitModeRead> {
+    return this.#getActualValue('prmCurrentBLState')
+  }
+
+  /**
+   * The selected modes as a combination of the flags in UnitModeWrite. This
+   * includes the basic mode and the night mode while another mode is running.
+   */
+  async getSelectedModes(): Promise<number> {
+    return this.#getActualValue('prmRamIdxUnitMode')
+  }
+
+  /** The number of the active alarm, see Alarm, or 0 */
+  async getAlarm(): Promise<number> {
+    return this.#getActualValue('prmLastActiveAlarm')
+  }
+
   async isManualModeActive(): Promise<boolean> {
     const currentMode = await this.getCurrentUnitMode()
     return currentMode === 'Manual'
@@ -237,6 +255,17 @@ export class PluggitClient {
     return this.#getActualValue('prmHALTaho2')
   }
 
+  async getFilterLifetimeDays(): Promise<number> {
+    return this.#getActualValue('prmFilterDefaultTime')
+  }
+
+  /** Restarts the filter timer, to be used after the filter was changed */
+  async resetFilter() {
+    await this.#connection.request(async (modbus) => {
+      await modbus.writeMultipleRegisters(559 - 1, [1, 0])
+    })
+  }
+
   async getRemainingFilterDays(): Promise<number> {
     return this.#getActualValue('prmFilterRemainingTime')
   }
@@ -316,11 +345,11 @@ export class PluggitClient {
 
   async getInstalledComponents() {
     const buffer = await this.#getSystemBytes()
-    const firstByte = buffer.reverse().readUint32BE(0)
+    const components = buffer.readUInt16BE(0)
 
     const installedComponents = Object.entries(Components)
       .filter(([, value]) => typeof value === 'number')
-      .map(([key, value]) => [key, !!(firstByte & (value as number))])
+      .map(([key, value]) => [key, !!(components & (value as number))])
 
     return Object.fromEntries(installedComponents) as Record<string, boolean>
   }

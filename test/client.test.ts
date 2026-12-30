@@ -39,3 +39,11 @@ it('writes the unit modes', async () => {
   await client.disableAway()
   expect(unit.writes.map(({ values }) => values[0])).toEqual([0x0010, 0x8010])
 })
+
+it('reads the installed components', async () => {
+  expect(await client.getInstalledComponents()).toMatchObject({
+    Bypass: true,
+    RhSenser: true,
+    HAC1: false,
+  })
+})

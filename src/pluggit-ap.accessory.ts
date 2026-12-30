@@ -1,19 +1,85 @@
-import type { PluggitClient, SpeedLevel } from './client/index.js'
 import type { PlatformAccessory, Service } from 'homebridge'
+import pLimit from 'p-limit'
+import {
+  Alarm,
+  type PluggitClient,
+  type SpeedLevel,
+  UnitModeRead,
+  UnitModeWrite,
+} from './client/index.js'
 import type { PluggitPlatform } from './platform.js'
 import { REFRESH_INTERVAL } from './settings.js'
 
 /** Home shows the speed in percent, the unit has the levels 1-4 */
 const PERCENT_PER_LEVEL = 25
 
+export interface UnitOptions {
+  hasBypass: boolean
+  fireplaceMode: boolean
+  summerMode: boolean
+}
+
+interface Status {
+  /** What the unit is doing */
+  state: UnitModeRead
+  /** What is selected, as a combination of UnitModeWrite flags */
+  selected: number
+  speedLevel: number
+}
+
+type Action = () => Promise<void>
+type AutomaticMode = UnitModeWrite.Demand | UnitModeWrite.WeekProgram
+
+interface ModeSwitch {
+  service: Service
+  isOn: (status: Status) => boolean
+}
+
+const isManual = ({ state }: Status) => state === UnitModeRead.Manual
+
+/** The automatic mode that is running, also if the night mode is active */
+function getAutomaticMode(status: Status): AutomaticMode | undefined {
+  const { state, selected } = status
+  const isNight = state === UnitModeRead.Night
+
+  if (
+    state === UnitModeRead.Demand ||
+    (isNight && selected & UnitModeWrite.Demand)
+  ) {
+    return UnitModeWrite.Demand
+  }
+
+  if (
+    state === UnitModeRead.WeekProgram ||
+    (isNight && selected & UnitModeWrite.WeekProgram)
+  ) {
+    return UnitModeWrite.WeekProgram
+  }
+
+  return undefined
+}
+
 export class PluggitApAccessory {
   /** The speed to use when the fan is switched on again */
   #lastSpeedLevel: SpeedLevel = 1
+
+  /** The mode to return to when the fan is switched on again */
+  #resumeMode?: AutomaticMode
+
+  #lastAlarm = 0
+
+  readonly #switches: ModeSwitch[] = []
+
+  /** Home can change several things at once, which must not mix */
+  readonly #limit = pLimit(1)
+
+  #recentStatus?: { status: Promise<Status>; time: number }
 
   constructor(
     private readonly platform: PluggitPlatform,
     private readonly accessory: PlatformAccessory,
     private readonly ap: PluggitClient,
+    options: UnitOptions,
   ) {
     const {
       Characteristic: {
@@ -24,6 +90,7 @@ export class PluggitApAccessory {
         Name,
         RotationSpeed,
         SerialNumber,
+        TargetFanState,
       },
       Service: { AccessoryInformation },
     } = this.platform
@@ -58,43 +125,55 @@ export class PluggitApAccessory {
         validValues: null as unknown as undefined,
       })
       .onGet(async () => {
-        this.#rememberSpeedLevel(await this.ap.getSpeedLevel())
+        this.#rememberSpeedLevel((await this.#getStatus()).speedLevel)
         return this.#lastSpeedLevel * PERCENT_PER_LEVEL
       })
-      .onSet(async (value) => {
-        const percent = value as number
-        const speedLevel =
-          percent > 0 ? Math.max(1, Math.round(percent / PERCENT_PER_LEVEL)) : 0
+      .onSet((value) =>
+        this.#oneAtATime(async () => {
+          const percent = value as number
 
-        this.#rememberSpeedLevel(speedLevel)
-        await this.ap.setSpeedLevel(speedLevel as SpeedLevel)
-      })
+          if (percent === 0) {
+            await this.#switchOff()
+            return
+          }
+
+          const speedLevel = Math.max(
+            1,
+            Math.round(percent / PERCENT_PER_LEVEL),
+          ) as SpeedLevel
+
+          this.#rememberSpeedLevel(speedLevel)
+          this.#resumeMode = undefined
+          await this.#setSpeedLevel(speedLevel)
+        }),
+      )
 
     fanService
       .getCharacteristic(Active)
-      .onGet(async () => ((await this.ap.getSpeedLevel()) > 0 ? 1 : 0))
-      .onSet(async (value) => {
-        const currentSpeedLevel = await ap.getSpeedLevel()
+      .onGet(async () => ((await this.#getStatus()).speedLevel > 0 ? 1 : 0))
+      .onSet((value) =>
+        this.#oneAtATime(() => (value ? this.#switchOn() : this.#switchOff())),
+      )
 
-        if (value === 1 && currentSpeedLevel === 0) {
-          await this.ap.setSpeedLevel(this.#lastSpeedLevel)
-        } else if (value === 0 && currentSpeedLevel > 0) {
-          this.#rememberSpeedLevel(currentSpeedLevel)
-          await this.ap.setSpeedLevel(0)
-        }
-      })
+    fanService
+      .getCharacteristic(TargetFanState)
+      .onGet(async () => (isManual(await this.#getStatus()) ? 0 : 1))
+      .onSet((value) =>
+        this.#oneAtATime(async () => {
+          if (Boolean(value) !== isManual(await this.#readStatus())) {
+            return
+          }
+
+          await (value ? this.#enableAutomaticMode() : this.ap.setManualMode())
+        }),
+      )
 
     fanService
       .getCharacteristic(Name)
       .onGet(async () => this.ap.getSystemName())
 
-    setInterval(
-      () => void this.#refreshSpeedLevel(fanService),
-      REFRESH_INTERVAL,
-    )
-
     this.#removeSeparatedSensors()
-    this.#createSwitches()
+    this.#createSwitches(options)
 
     this.#createTemperature('Supply T2', 't2', () =>
       this.ap.getSupplyTemperatureT2(),
@@ -105,7 +184,15 @@ export class PluggitApAccessory {
 
     this.#createFilterMaintenance()
 
+    const alarmService = this.#createAlarm()
+
     fanService.setPrimaryService(true)
+
+    setInterval(
+      () =>
+        void this.#oneAtATime(() => this.#refresh(fanService, alarmService)),
+      REFRESH_INTERVAL,
+    )
   }
 
   #rememberSpeedLevel(speedLevel: number) {
@@ -114,73 +201,240 @@ export class PluggitApAccessory {
     }
   }
 
-  async #refreshSpeedLevel(service: Service) {
+  async #oneAtATime(action: Action) {
     try {
-      const speedLevel = await this.ap.getSpeedLevel()
-
-      this.#rememberSpeedLevel(speedLevel)
-      service.updateCharacteristic(
-        this.platform.Characteristic.Active,
-        speedLevel > 0 ? 1 : 0,
-      )
-      // Keeps the last speed while the fan is off. With a speed of 0, Home
-      // switches the fan on at 100 %.
-      service.updateCharacteristic(
-        this.platform.Characteristic.RotationSpeed,
-        this.#lastSpeedLevel * PERCENT_PER_LEVEL,
-      )
-    } catch (error) {
-      this.platform.log.debug('Failed to refresh speed level:', error)
+      await this.#limit(action)
+    } finally {
+      this.#recentStatus = undefined
     }
   }
 
-  #createSwitches() {
-    const manualModeSwitch = new this.platform.Service.Switch(
-      'Manual',
-      'manual',
-    )
+  /** One reading for all values that Home requests when it is opened */
+  #getStatus(): Promise<Status> {
+    const now = Date.now()
 
-    const manualSwitchService =
-      this.accessory.services.find((s) => s.subtype === 'manual') ??
-      this.accessory.addService(manualModeSwitch)
+    if (!this.#recentStatus || now - this.#recentStatus.time > 1000) {
+      this.#recentStatus = { status: this.#readStatus(), time: now }
+    }
 
-    manualSwitchService
-      .getCharacteristic(this.platform.Characteristic.On)
-      .onGet(() => this.ap.isManualModeActive())
-      .onSet(async (value) => {
-        if (value) {
-          this.platform.log.info('enable manual mode')
-          await this.ap.setManualMode()
-          awaySwitchService
-            .getCharacteristic(this.platform.Characteristic.On)
-            .updateValue(false)
-        } else {
-          this.platform.log.info('disable manual mode')
-          await this.ap.disableManualMode()
-        }
+    return this.#recentStatus.status
+  }
+
+  async #readStatus(): Promise<Status> {
+    return {
+      state: await this.ap.getUnitState(),
+      selected: await this.ap.getSelectedModes(),
+      speedLevel: await this.ap.getSpeedLevel(),
+    }
+  }
+
+  /** The unit only accepts a speed level in manual mode */
+  async #setSpeedLevel(speedLevel: SpeedLevel) {
+    if ((await this.ap.getUnitState()) !== UnitModeRead.Manual) {
+      this.platform.log.info('enable manual mode to set the fan speed')
+      await this.ap.setManualMode()
+    }
+
+    await this.ap.setSpeedLevel(speedLevel)
+  }
+
+  async #switchOff() {
+    const status = await this.#readStatus()
+
+    if (status.speedLevel === 0) {
+      return
+    }
+
+    this.#rememberSpeedLevel(status.speedLevel)
+    this.#resumeMode = getAutomaticMode(status)
+    await this.#setSpeedLevel(0)
+  }
+
+  async #switchOn() {
+    if ((await this.ap.getSpeedLevel()) > 0) {
+      return
+    }
+
+    if (this.#resumeMode) {
+      await this.ap.setUnitMode(this.#resumeMode)
+      this.#resumeMode = undefined
+    } else {
+      await this.#setSpeedLevel(this.#lastSpeedLevel)
+    }
+  }
+
+  /** Leaves the manual mode, back to demand or week program mode */
+  async #enableAutomaticMode() {
+    const known = this.accessory.context['automaticMode'] as
+      UnitModeWrite | undefined
+
+    this.#resumeMode = undefined
+    await this.ap.setUnitMode(known ?? (await this.#getDefaultAutomaticMode()))
+  }
+
+  /** The demand mode needs a sensor */
+  async #getDefaultAutomaticMode(): Promise<AutomaticMode> {
+    return (await this.ap.getRelativeHumidity()) > 0
+      ? UnitModeWrite.Demand
+      : UnitModeWrite.WeekProgram
+  }
+
+  #rememberAutomaticMode(status: Status) {
+    const mode = getAutomaticMode(status)
+
+    if (mode && this.accessory.context['automaticMode'] !== mode) {
+      this.accessory.context['automaticMode'] = mode
+      this.platform.api.updatePlatformAccessories([this.accessory])
+    }
+  }
+
+  async #refresh(fan: Service, alarm: Service) {
+    const { Active, ContactSensorState, On, RotationSpeed, TargetFanState } =
+      this.platform.Characteristic
+
+    try {
+      const status = await this.#readStatus()
+
+      this.#rememberSpeedLevel(status.speedLevel)
+      this.#rememberAutomaticMode(status)
+
+      if (status.speedLevel > 0) {
+        this.#resumeMode = undefined
+      }
+
+      fan.updateCharacteristic(Active, status.speedLevel > 0 ? 1 : 0)
+      // Keeps the last speed while the fan is off. With a speed of 0, Home
+      // switches the fan on at 100 %.
+      fan.updateCharacteristic(
+        RotationSpeed,
+        this.#lastSpeedLevel * PERCENT_PER_LEVEL,
+      )
+      fan.updateCharacteristic(TargetFanState, isManual(status) ? 0 : 1)
+
+      for (const { service, isOn } of this.#switches) {
+        service.updateCharacteristic(On, isOn(status))
+      }
+
+      const activeAlarm = await this.ap.getAlarm()
+      this.#logAlarm(activeAlarm)
+      alarm.updateCharacteristic(ContactSensorState, activeAlarm > 0 ? 1 : 0)
+    } catch (error) {
+      this.platform.log.debug('Failed to refresh the unit:', error)
+    }
+  }
+
+  #logAlarm(alarm: number) {
+    if (alarm === this.#lastAlarm) {
+      return
+    }
+
+    this.#lastAlarm = alarm
+
+    if (alarm > 0) {
+      this.platform.log.warn(`Alarm: ${Alarm[alarm] ?? alarm}`)
+    } else {
+      this.platform.log.info('No active alarm')
+    }
+  }
+
+  #createSwitches({ hasBypass, fireplaceMode, summerMode }: UnitOptions) {
+    this.#createSwitch('Manual', 'manual', {
+      isOn: isManual,
+      on: () => this.ap.setManualMode(),
+      off: () => this.#enableAutomaticMode(),
+    })
+    this.#createSwitch('Away', 'away', {
+      isOn: ({ state }) => state === UnitModeRead.Away,
+      on: () => this.ap.setAway(),
+      off: () => this.ap.disableAway(),
+    })
+    this.#createSwitch('Week Program', 'weekProgram', {
+      isOn: (status) => getAutomaticMode(status) === UnitModeWrite.WeekProgram,
+      on: () => this.ap.setUnitMode(UnitModeWrite.WeekProgram),
+      off: async () => {
+        const mode = await this.#getDefaultAutomaticMode()
+        await this.ap.setUnitMode(
+          mode === UnitModeWrite.Demand ? mode : UnitModeWrite.Manual,
+        )
+      },
+    })
+    this.#createSwitch('Night Mode', 'nightMode', {
+      isOn: ({ selected }) => (selected & UnitModeWrite.EnableNightMode) > 0,
+      on: () => this.ap.setUnitMode(UnitModeWrite.EnableNightMode),
+      off: () => this.ap.setUnitMode(UnitModeWrite.DisableNightMode),
+    })
+
+    if (hasBypass) {
+      this.#createSwitch('Bypass', 'bypass', {
+        isOn: ({ selected }) =>
+          (selected & UnitModeWrite.SelectManualBypass) > 0,
+        on: () => this.ap.setUnitMode(UnitModeWrite.SelectManualBypass),
+        off: () => this.ap.setUnitMode(UnitModeWrite.DeselectManualBypass),
       })
+    } else {
+      this.#removeService('bypass')
+    }
 
-    const AwayModeSwitch = new this.platform.Service.Switch('Away', 'away')
-
-    const awaySwitchService =
-      this.accessory.services.find((s) => s.subtype === 'away') ??
-      this.accessory.addService(AwayModeSwitch)
-
-    awaySwitchService
-      .getCharacteristic(this.platform.Characteristic.On)
-      .onGet(() => this.ap.isAwayModeActive())
-      .onSet(async (value) => {
-        if (value) {
-          this.platform.log.info('enable away mode')
-          await this.ap.setAway()
-          manualSwitchService
-            .getCharacteristic(this.platform.Characteristic.On)
-            .updateValue(false)
-        } else {
-          this.platform.log.info('disable away mode')
-          await this.ap.disableAway()
-        }
+    if (fireplaceMode) {
+      this.#createSwitch('Fireplace', 'fireplace', {
+        isOn: ({ state }) => state === UnitModeRead.Fireplace,
+        on: () => this.ap.setUnitMode(UnitModeWrite.StartFireplaceMode),
+        off: () => this.ap.setUnitMode(UnitModeWrite.EndFireplaceMode),
       })
+    } else {
+      this.#removeService('fireplace')
+    }
+
+    if (summerMode) {
+      this.#createSwitch('Summer', 'summer', {
+        isOn: ({ state }) => state === UnitModeRead.Summer,
+        on: () => this.ap.setUnitMode(UnitModeWrite.StartSummerMode),
+        off: () => this.ap.setUnitMode(UnitModeWrite.EndSummerMode),
+      })
+    } else {
+      this.#removeService('summer')
+    }
+  }
+
+  #createSwitch(
+    caption: string,
+    id: string,
+    { isOn, on, off }: Pick<ModeSwitch, 'isOn'> & Record<'on' | 'off', Action>,
+  ) {
+    const service =
+      this.accessory.services.find((s) => s.subtype === id) ??
+      this.accessory.addService(new this.platform.Service.Switch(caption, id))
+
+    service
+      .getCharacteristic(this.platform.Characteristic.On)
+      .onGet(async () => isOn(await this.#getStatus()))
+      .onSet((value) =>
+        this.#oneAtATime(async () => {
+          // Switching off a mode that is not running must not change the mode
+          if (Boolean(value) === isOn(await this.#readStatus())) {
+            return
+          }
+
+          this.platform.log.info(`${value ? 'enable' : 'disable'} ${caption}`)
+          await (value ? on() : off())
+        }),
+      )
+
+    this.#switches.push({ service, isOn })
+  }
+
+  #createAlarm() {
+    const service =
+      this.accessory.services.find((s) => s.subtype === 'alarm') ??
+      this.accessory.addService(
+        new this.platform.Service.ContactSensor('Alarm', 'alarm'),
+      )
+
+    service
+      .getCharacteristic(this.platform.Characteristic.ContactSensorState)
+      .onGet(async () => ((await this.ap.getAlarm()) > 0 ? 1 : 0))
+
+    return service
   }
 
   #createFilterMaintenance() {
@@ -208,21 +462,34 @@ export class PluggitApAccessory {
       .getCharacteristic(this.platform.Characteristic.FilterLifeLevel)
       .onGet(async () => {
         const remainingDays = await this.ap.getRemainingFilterDays()
+        const lifetimeDays = await this.ap.getFilterLifetimeDays()
 
-        return (remainingDays / 365) * 100
+        return Math.min(100, (remainingDays / (lifetimeDays || 360)) * 100)
       })
+
+    service
+      .getCharacteristic(this.platform.Characteristic.ResetFilterIndication)
+      .onSet(() =>
+        this.#oneAtATime(async () => {
+          this.platform.log.info('reset the filter timer')
+          await this.ap.resetFilter()
+        }),
+      )
   }
 
   /**
    * T1 and T4 were part of this accessory before they got their own accessories
    */
   #removeSeparatedSensors() {
-    for (const id of ['t1', 't4']) {
-      const service = this.accessory.services.find((s) => s.subtype === id)
+    this.#removeService('t1')
+    this.#removeService('t4')
+  }
 
-      if (service) {
-        this.accessory.removeService(service)
-      }
+  #removeService(id: string) {
+    const service = this.accessory.services.find((s) => s.subtype === id)
+
+    if (service) {
+      this.accessory.removeService(service)
     }
   }
 

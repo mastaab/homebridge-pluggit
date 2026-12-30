@@ -13,6 +13,27 @@ export const Registers: Register[] = [
     category: RegisterCategory.ModeOfOperation,
   },
   {
+    id: 169,
+    name: 'prmRamIdxUnitMode',
+    description: 'Selected modes, as a combination of the UnitModeWrite flags',
+    type: RegisterType.Int16,
+    category: RegisterCategory.ModeOfOperation,
+  },
+  {
+    id: 517,
+    name: 'prmLastActiveAlarm',
+    description: 'Active alarm with the highest number, 0 if there is none',
+    type: RegisterType.Int16,
+    category: RegisterCategory.Alaram,
+  },
+  {
+    id: 557,
+    name: 'prmFilterDefaultTime',
+    description: 'Filter lifetime (days)',
+    type: RegisterType.Int16,
+    category: RegisterCategory.Filter,
+  },
+  {
     id: 29,
     name: 'prmCurrentIPAddress',
     description: 'IP address',

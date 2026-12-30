@@ -1,7 +1,7 @@
 {
   "name": "homebridge-pluggit",
   "displayName": "Pluggit AP190/AP310/AP460",
-  "version": "2.0.0-beta.2",
+  "version": "2.0.0-beta.3",
   "private": true,
   "description": "Homebridge plugin for Pluggit AP190/AP310/AP460 ventilation units",
   "license": "MIT",

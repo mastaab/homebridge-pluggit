@@ -14,6 +14,10 @@ export const Address = {
   unitMode: 168,
   humidity: 196,
   speedLevel: 324,
+  unitState: 472,
+  alarm: 516,
+  filterLifetime: 556,
+  filterReset: 558,
   filterDays: 554,
 } as const
 
@@ -27,7 +31,7 @@ export class FakeUnit {
   })
 
   constructor() {
-    this.set(Address.systemId, [0, 0x0200]) // AP310
+    this.set(Address.systemId, [0x35f7, 0x0200]) // As read from an AP310
     this.set(Address.serialNumber, [1234, 0])
     this.set(Address.macAddress, [0x0025, 0, 0x3456, 0x6f12])
     this.setText(Address.systemName, 'Ventilation unit')
@@ -37,7 +41,9 @@ export class FakeUnit {
     this.setFloat(Address.t4, 7.5)
     this.set(Address.humidity, [47])
     this.set(Address.speedLevel, [2])
-    this.set(Address.filterDays, [200])
+    this.set(Address.filterDays, [180])
+    this.set(Address.filterLifetime, [360])
+    this.selectMode(0x0004)
   }
 
   set(address: number, values: number[]) {
@@ -85,6 +91,49 @@ export class FakeUnit {
     this.#server.close()
   }
 
+  get state() {
+    return this.registers.get(Address.unitState)
+  }
+
+  get speedLevel() {
+    return this.registers.get(Address.speedLevel)
+  }
+
+  /** Follows chapter 4.5 of the Pluggit document */
+  selectMode(value: number) {
+    const isEnd = (value & 0x8000) > 0
+    const flag = value & 0x7fff
+    let selected = this.registers.get(Address.unitMode) ?? 0
+
+    if ([0x0002, 0x0004, 0x0008].includes(flag)) {
+      selected = (selected & ~0x0e & ~0x0850) | flag
+    } else {
+      selected = isEnd ? selected & ~flag : selected | flag
+    }
+
+    const state =
+      (selected & 0x0010 && 5) ||
+      (selected & 0x0040 && 9) ||
+      (selected & 0x0800 && 6) ||
+      (selected & 0x0004 && 1) ||
+      (selected & 0x0002 && 2) ||
+      3
+    this.set(Address.unitMode, [selected])
+    this.set(Address.unitState, [state])
+
+    if (state !== 1) {
+      this.set(Address.speedLevel, [1])
+    }
+  }
+
+  #write(address: number, values: number[]) {
+    if (address === Address.unitMode) {
+      this.selectMode(values[0] ?? 0)
+    } else if (address !== Address.speedLevel || this.state === 1) {
+      this.set(address, values)
+    }
+  }
+
   #respond(request: Buffer): Buffer {
     const address = request.readUInt16BE(8)
     const count = request.readUInt16BE(10)
@@ -94,7 +143,7 @@ export class FakeUnit {
         request.readUInt16BE(13 + i * 2),
       )
       this.writes.push({ address, values })
-      this.set(address, values)
+      this.#write(address, values)
       const response = Buffer.from(request.subarray(0, 12))
       response.writeUInt16BE(6, 4)
       return response

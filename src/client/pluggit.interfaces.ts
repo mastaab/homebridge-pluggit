@@ -81,6 +81,24 @@ export enum UnitModeRead {
   Night = 16,
 }
 
+export enum Alarm {
+  'Exhaust fan' = 1,
+  'Supply fan' = 2,
+  Bypass = 3,
+  T1 = 4,
+  T2 = 5,
+  T3 = 6,
+  T4 = 7,
+  T5 = 8,
+  'Humidity sensor' = 9,
+  Outdoor13 = 10,
+  Supply5 = 11,
+  Fire = 12,
+  Communication = 13,
+  'Fire thermostat' = 14,
+  'High water level' = 15,
+}
+
 export type SpeedLevel = 0 | 1 | 2 | 3 | 4
 
 export enum Components {

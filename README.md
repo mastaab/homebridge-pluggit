@@ -9,9 +9,12 @@ This is an independent project. It is not affiliated with, endorsed by or suppor
 ## Features
 
 - Fan: 25, 50, 75 and 100 % are the speed levels `1`-`4` of the unit
-- Switches for manual mode and away mode
+- Automatic or manual operation of the fan. Automatic is the demand mode (needs a sensor in the unit) or the week program, whichever was used last.
+- Switches for manual mode, away mode, week program, night mode and manual bypass
+- Optional switches for fireplace mode and summer mode
+- Alarm as a contact sensor, open while there is an alarm. The kind of alarm is in the Homebridge log.
 - Supply (`T2`) and extract (`T3`) temperatures
-- Filter change indication
+- Filter change indication and reset. Apple Home may not show the reset, other HomeKit apps do.
 - Separate accessories that can be placed in their own room:
   - Outdoor temperature (`T1`)
   - Exhaust temperature (`T4`)
@@ -26,6 +29,13 @@ Needs Homebridge 2 and Node.js 22, 24 or 26. Set the IP address of the unit, or 
   "platforms": [{ "platform": "Pluggit", "address": "192.168.0.123" }]
 }
 ```
+
+Optional settings:
+
+- `fireplaceMode`: `true` adds a switch that creates overpressure for a limited time.
+- `summerMode`: `true` adds a switch that runs only the exhaust fan. This creates negative pressure: do not use it with a stove or an open fireplace, as it can draw combustion gases into the house.
+
+Setting the fan speed changes the unit to manual mode. According to Pluggit, levels 0 and 4 go back to level 3 after a while.
 
 ## Switching from `@busse/homebridge-pluggit`
 

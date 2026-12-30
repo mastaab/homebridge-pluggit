@@ -11,6 +11,18 @@
         "type": "string",
         "placeholder": "e.g. 192.168.0.123 or 192.168.0.0/24",
         "description": "To activate the plugin, either an IP or a network address must be specified."
+      },
+      "fireplaceMode": {
+        "title": "Fireplace switch",
+        "type": "boolean",
+        "default": false,
+        "description": "Adds a switch that creates overpressure for a limited time."
+      },
+      "summerMode": {
+        "title": "Summer switch",
+        "type": "boolean",
+        "default": false,
+        "description": "Adds a switch that runs only the exhaust fan. This creates negative pressure: do not use it with a stove or an open fireplace, as it can draw combustion gases into the house."
       }
     },
     "required": [

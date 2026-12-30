@@ -4,10 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import schema from '../config.schema.json' with { type: 'json' }
 import { PluggitPlatform } from '../src/platform.js'
 import { PLATFORM_NAME, REFRESH_INTERVAL } from '../src/settings.js'
+import { UnitModeWrite } from '../src/client/index.js'
 import { Address, FakeUnit } from './fake-unit.js'
 
 const { Service, Characteristic } = hap
 const MAC = '00:25:6f:12:34:56'
+
+/** Homebridge adds a context that is kept in its cache */
+class TestAccessory extends hap.Accessory {
+  context = {}
+}
 
 let unit: FakeUnit
 let intervals: (() => void)[]
@@ -26,7 +32,7 @@ beforeEach(async () => {
 })
 afterEach(() => unit.stop())
 
-async function setup(cached: PlatformAccessory[] = []) {
+async function setup(cached: PlatformAccessory[] = [], config: object = {}) {
   const accessories = [...cached]
   const register = vi.fn(
     (_plugin: string, _platform: string, added: PlatformAccessory[]) =>
@@ -34,7 +40,7 @@ async function setup(cached: PlatformAccessory[] = []) {
   )
   const api = {
     hap,
-    platformAccessory: hap.Accessory,
+    platformAccessory: TestAccessory,
     on: vi.fn(),
     registerPlatformAccessories: register,
     updatePlatformAccessories: vi.fn(),
@@ -42,7 +48,7 @@ async function setup(cached: PlatformAccessory[] = []) {
   const log = { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }
   const platform = new PluggitPlatform(
     log as unknown as Logging,
-    { platform: PLATFORM_NAME, address: '192.0.2.1' },
+    { platform: PLATFORM_NAME, address: '192.0.2.1', ...config },
     api as unknown as API,
   )
   cached.forEach((accessory) => platform.configureAccessory(accessory))
@@ -67,6 +73,10 @@ async function setup(cached: PlatformAccessory[] = []) {
   return { register, accessories, find, fan, humidity, log }
 }
 
+const refresh = () => intervals.forEach((fn) => fn())
+const writtenTo = (address: number) =>
+  unit.writes.filter((w) => w.address === address).map((w) => w.values[0])
+
 describe('accessories', () => {
   it('keeps the names and IDs that Home knows', async () => {
     const { accessories } = await setup()
@@ -90,9 +100,13 @@ describe('accessories', () => {
     expect(subtypes.filter(Boolean)).toEqual([
       'manual',
       'away',
+      'weekProgram',
+      'nightMode',
+      'bypass',
       't2',
       't3',
       'filterMaintenance',
+      'alarm',
     ])
   })
 
@@ -156,8 +170,7 @@ describe('humidity', () => {
 
 describe('fan', () => {
   const { Active, RotationSpeed } = Characteristic
-  const refresh = () => intervals.forEach((fn) => fn())
-  const written = () => unit.writes.map(({ values }) => values[0])
+  const written = () => writtenTo(Address.speedLevel)
 
   it.each([
     [1, 25],
@@ -266,5 +279,204 @@ describe('fan', () => {
     // An unhandled rejection fails the test run
     intervals.forEach((refresh) => refresh())
     await vi.waitFor(() => expect(log.debug).toHaveBeenCalledTimes(3))
+  })
+})
+
+describe('modes', () => {
+  const { Active, On, RotationSpeed, TargetFanState } = Characteristic
+  const { Demand, Manual, WeekProgram } = UnitModeWrite
+  const modes = () => writtenTo(Address.unitMode)
+
+  async function setupModes(config: object = {}, cached?: PlatformAccessory[]) {
+    const result = await setup(cached, config)
+    const service = (id: string) =>
+      result.find('Ventilation unit').services.find((s) => s.subtype === id)
+    const on = (id: string) => {
+      const found = service(id)
+      if (!found) throw new Error(`No switch ${id}`)
+      return found.getCharacteristic(On)
+    }
+    const fan = (type: typeof Active | typeof RotationSpeed) =>
+      result.fan().getCharacteristic(type)
+    return { ...result, service, on, fan }
+  }
+
+  it.each([
+    ['manual', Demand, 0x0004, 0x0002],
+    ['away', Demand, 0x0010, 0x8010],
+    ['weekProgram', Demand, 0x0008, 0x0002],
+    ['nightMode', Demand, 0x0020, 0x8020],
+    ['bypass', Demand, 0x0080, 0x8080],
+    ['fireplace', Demand, 0x0040, 0x8040],
+    ['summer', Demand, 0x0800, 0x8800],
+  ])('switches %s on and off', async (id, before, start, end) => {
+    unit.selectMode(before)
+    const { on } = await setupModes({ fireplaceMode: true, summerMode: true })
+    refresh()
+    await vi.waitFor(() => expect(on('manual').value).toBe(false))
+    expect(await on(id).handleGetRequest()).toBe(false)
+
+    await on(id).handleSetRequest(true)
+    expect(await on(id).handleGetRequest()).toBe(true)
+    await on(id).handleSetRequest(false)
+    expect(await on(id).handleGetRequest()).toBe(false)
+    expect(modes()).toEqual([start, end])
+  })
+
+  it('leaves the mode alone when a mode that is not running is ended', async () => {
+    unit.selectMode(Demand)
+    const { on } = await setupModes({ fireplaceMode: true, summerMode: true })
+
+    for (const id of ['manual', 'away', 'weekProgram', 'fireplace', 'summer']) {
+      await on(id).handleSetRequest(false)
+    }
+    expect(modes()).toEqual([])
+  })
+
+  it('only offers fireplace and summer mode if they are configured', async () => {
+    const enabled = await setupModes({ fireplaceMode: true, summerMode: true })
+    expect(enabled.service('summer')).toBeDefined()
+
+    const disabled = await setupModes({}, enabled.accessories)
+    expect(disabled.service('fireplace')).toBeUndefined()
+    expect(disabled.service('summer')).toBeUndefined()
+    expect(schema.schema.properties.summerMode.default).toBe(false)
+  })
+
+  it('has no bypass switch if the unit has no bypass', async () => {
+    unit.set(Address.systemId, [0x35f3])
+    expect((await setupModes()).service('bypass')).toBeUndefined()
+  })
+
+  it.each([Demand, WeekProgram])(
+    'returns from manual to mode %i, also after a restart',
+    async (mode) => {
+      unit.selectMode(mode)
+      const { on, accessories, find } = await setupModes()
+      refresh()
+      await vi.waitFor(() =>
+        expect(find('Ventilation unit').context['automaticMode']).toBe(mode),
+      )
+      await on('manual').handleSetRequest(true)
+
+      const restarted = await setupModes({}, accessories)
+      await restarted.on('manual').handleSetRequest(false)
+      expect(modes()).toEqual([Manual, mode])
+    },
+  )
+
+  it.each([
+    [47, Demand],
+    [0, WeekProgram],
+  ])(
+    'leaves manual at %i %% humidity, mode %i, if no other is known',
+    async (humidity, mode) => {
+      unit.set(Address.humidity, [humidity])
+      const { on } = await setupModes()
+
+      await on('manual').handleSetRequest(false)
+      expect(modes()).toEqual([mode])
+    },
+  )
+
+  it('shows and sets manual and automatic on the fan', async () => {
+    unit.selectMode(Demand)
+    const { fan } = await setupModes()
+    const target = fan(TargetFanState as unknown as typeof Active)
+
+    expect(await target.handleGetRequest()).toBe(1)
+    await target.handleSetRequest(0)
+    expect(unit.state).toBe(1)
+    await target.handleSetRequest(1)
+    expect(unit.state).toBe(2)
+  })
+
+  it('enables manual mode to set the speed', async () => {
+    unit.selectMode(Demand)
+    const { fan } = await setupModes()
+
+    await fan(RotationSpeed).handleSetRequest(75)
+    expect(modes()).toEqual([Manual])
+    expect(unit.speedLevel).toBe(3)
+  })
+
+  it('returns to demand mode when the fan is switched off and on', async () => {
+    unit.selectMode(Demand)
+    const { fan } = await setupModes()
+
+    await fan(Active).handleSetRequest(0)
+    expect([unit.state, unit.speedLevel]).toEqual([1, 0])
+    refresh()
+    await fan(Active).handleSetRequest(1)
+    expect([unit.state, unit.speedLevel]).toEqual([2, 1])
+  })
+
+  it('uses the speed that Home sends together with on', async () => {
+    unit.selectMode(Demand)
+    const { fan } = await setupModes()
+
+    await fan(Active).handleSetRequest(0)
+    await Promise.all([
+      fan(Active).handleSetRequest(1),
+      fan(RotationSpeed).handleSetRequest(50),
+    ])
+    expect([unit.state, unit.speedLevel]).toEqual([1, 2])
+  })
+
+  it('knows the basic mode during the night', async () => {
+    unit.selectMode(Demand)
+    unit.set(Address.unitState, [16])
+    const { on, fan } = await setupModes()
+
+    expect(await on('weekProgram').handleGetRequest()).toBe(false)
+    expect(
+      await fan(TargetFanState as unknown as typeof Active).handleGetRequest(),
+    ).toBe(1)
+  })
+
+  it('follows changes made on the unit', async () => {
+    const { on } = await setupModes()
+
+    unit.selectMode(WeekProgram)
+    refresh()
+    await vi.waitFor(() => expect(on('weekProgram').value).toBe(true))
+    expect(on('manual').value).toBe(false)
+  })
+})
+
+describe('alarm and filter', () => {
+  it('shows and logs an alarm once', async () => {
+    const { find, log } = await setup()
+    const alarm = find('Ventilation unit')
+      .getService(Service.ContactSensor)
+      ?.getCharacteristic(Characteristic.ContactSensorState)
+
+    unit.set(Address.alarm, [15])
+    refresh()
+    await vi.waitFor(() => expect(alarm?.value).toBe(1))
+    refresh()
+    unit.set(Address.alarm, [0])
+    await vi.waitFor(() => {
+      refresh()
+      expect(alarm?.value).toBe(0)
+    })
+    expect(log.warn.mock.calls).toEqual([['Alarm: High water level']])
+  })
+
+  it('shows the filter life and resets it', async () => {
+    const { find } = await setup()
+    const filter = find('Ventilation unit').getService(
+      Service.FilterMaintenance,
+    )
+
+    expect(
+      await filter
+        ?.getCharacteristic(Characteristic.FilterLifeLevel)
+        .handleGetRequest(),
+    ).toBe(50)
+    await filter
+      ?.getCharacteristic(Characteristic.ResetFilterIndication)
+      .handleSetRequest(1)
+    expect(writtenTo(Address.filterReset)).toEqual([1])
   })
 })
