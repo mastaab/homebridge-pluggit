@@ -98,7 +98,7 @@ describe('accessories', () => {
     const subtypes = find('Ventilation unit').services.map((s) => s.subtype)
 
     expect(subtypes.filter(Boolean)).toEqual([
-      'manual',
+      'automatic',
       'away',
       'weekProgram',
       'nightMode',
@@ -302,7 +302,6 @@ describe('modes', () => {
   }
 
   it.each([
-    ['manual', Demand, 0x0004, 0x0002],
     ['away', Demand, 0x0010, 0x8010],
     ['weekProgram', Demand, 0x0008, 0x0002],
     ['nightMode', Demand, 0x0020, 0x8020],
@@ -313,7 +312,7 @@ describe('modes', () => {
     unit.selectMode(before)
     const { on } = await setupModes({ fireplaceMode: true, summerMode: true })
     refresh()
-    await vi.waitFor(() => expect(on('manual').value).toBe(false))
+    await vi.waitFor(() => expect(on('automatic').value).toBe(true))
     expect(await on(id).handleGetRequest()).toBe(false)
 
     await on(id).handleSetRequest(true)
@@ -321,6 +320,28 @@ describe('modes', () => {
     await on(id).handleSetRequest(false)
     expect(await on(id).handleGetRequest()).toBe(false)
     expect(modes()).toEqual([start, end])
+  })
+
+  it('switches automatic off and on', async () => {
+    unit.selectMode(Demand)
+    const { on } = await setupModes()
+    expect(await on('automatic').handleGetRequest()).toBe(true)
+
+    await on('automatic').handleSetRequest(false)
+    expect(await on('automatic').handleGetRequest()).toBe(false)
+    expect(unit.state).toBe(1)
+    await on('automatic').handleSetRequest(true)
+    expect(await on('automatic').handleGetRequest()).toBe(true)
+    expect(modes()).toEqual([Manual, Demand])
+  })
+
+  it('replaces the manual switch of earlier versions', async () => {
+    const { find, accessories } = await setupModes()
+    find('Ventilation unit').addService(new Service.Switch('Manual', 'manual'))
+
+    const { service } = await setupModes({}, accessories)
+    expect(service('manual')).toBeUndefined()
+    expect(service('automatic')).toBeDefined()
   })
 
   it('names the switches for Home and keeps names that were changed', async () => {
@@ -335,7 +356,7 @@ describe('modes', () => {
       )
     const { find, service, accessories } = await setupModes()
     expect(names(find('Ventilation unit'))).toEqual({
-      manual: 'Manual',
+      automatic: 'Automatic',
       away: 'Away',
       weekProgram: 'Week Program',
       nightMode: 'Night Mode',
@@ -374,7 +395,8 @@ describe('modes', () => {
     unit.selectMode(Demand)
     const { on } = await setupModes({ fireplaceMode: true, summerMode: true })
 
-    for (const id of ['manual', 'away', 'weekProgram', 'fireplace', 'summer']) {
+    await on('automatic').handleSetRequest(true)
+    for (const id of ['away', 'weekProgram', 'fireplace', 'summer']) {
       await on(id).handleSetRequest(false)
     }
     expect(modes()).toEqual([])
@@ -390,16 +412,16 @@ describe('modes', () => {
     expect(schema.schema.properties.summerMode.default).toBe(false)
   })
 
-  it('removes the manual switch only if that is configured', async () => {
+  it('removes the automatic switch only if that is configured', async () => {
     const shown = await setupModes()
-    expect(shown.service('manual')).toBeDefined()
-    expect(schema.schema.properties.manualSwitch.default).toBe(true)
+    expect(shown.service('automatic')).toBeDefined()
+    expect(schema.schema.properties.automaticSwitch.default).toBe(true)
 
     const { service, fan } = await setupModes(
-      { manualSwitch: false },
+      { automaticSwitch: false },
       shown.accessories,
     )
-    expect(service('manual')).toBeUndefined()
+    expect(service('automatic')).toBeUndefined()
     expect(service('away')).toBeDefined()
 
     await fan(TargetFanState as unknown as typeof Active).handleSetRequest(1)
@@ -420,10 +442,10 @@ describe('modes', () => {
       await vi.waitFor(() =>
         expect(find('Ventilation unit').context['automaticMode']).toBe(mode),
       )
-      await on('manual').handleSetRequest(true)
+      await on('automatic').handleSetRequest(false)
 
       const restarted = await setupModes({}, accessories)
-      await restarted.on('manual').handleSetRequest(false)
+      await restarted.on('automatic').handleSetRequest(true)
       expect(modes()).toEqual([Manual, mode])
     },
   )
@@ -437,7 +459,7 @@ describe('modes', () => {
       unit.set(Address.humidity, [humidity])
       const { on } = await setupModes()
 
-      await on('manual').handleSetRequest(false)
+      await on('automatic').handleSetRequest(true)
       expect(modes()).toEqual([mode])
     },
   )
@@ -497,13 +519,22 @@ describe('modes', () => {
     ).toBe(1)
   })
 
+  it('knows during the night that manual mode is selected', async () => {
+    unit.selectMode(Manual)
+    unit.set(Address.unitState, [16])
+    const { on } = await setupModes()
+
+    expect(await on('automatic').handleGetRequest()).toBe(false)
+  })
+
   it('follows changes made on the unit', async () => {
     const { on } = await setupModes()
+    expect(await on('automatic').handleGetRequest()).toBe(false)
 
     unit.selectMode(WeekProgram)
     refresh()
     await vi.waitFor(() => expect(on('weekProgram').value).toBe(true))
-    expect(on('manual').value).toBe(false)
+    expect(on('automatic').value).toBe(true)
   })
 })
 

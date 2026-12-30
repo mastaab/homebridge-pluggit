@@ -15,7 +15,7 @@ const PERCENT_PER_LEVEL = 25
 
 export interface UnitOptions {
   hasBypass: boolean
-  manualSwitch: boolean
+  automaticSwitch: boolean
   fireplaceMode: boolean
   summerMode: boolean
 }
@@ -36,7 +36,10 @@ interface ModeSwitch {
   isOn: (status: Status) => boolean
 }
 
-const isManual = ({ state }: Status) => state === UnitModeRead.Manual
+/** Also if the night mode is active on top of the manual mode */
+const isManual = ({ state, selected }: Status) =>
+  state === UnitModeRead.Manual ||
+  (state === UnitModeRead.Night && (selected & UnitModeWrite.Manual) > 0)
 
 /** The automatic mode that is running, also if the night mode is active */
 function getAutomaticMode(status: Status): AutomaticMode | undefined {
@@ -340,18 +343,21 @@ export class PluggitApAccessory {
 
   #createSwitches({
     hasBypass,
-    manualSwitch,
+    automaticSwitch,
     fireplaceMode,
     summerMode,
   }: UnitOptions) {
-    if (manualSwitch) {
-      this.#createSwitch('Manual', 'manual', {
-        isOn: isManual,
-        on: () => this.ap.setManualMode(),
-        off: () => this.#enableAutomaticMode(),
+    // Replaced by the automatic switch
+    this.#removeService('manual')
+
+    if (automaticSwitch) {
+      this.#createSwitch('Automatic', 'automatic', {
+        isOn: (status) => !isManual(status),
+        on: () => this.#enableAutomaticMode(),
+        off: () => this.ap.setManualMode(),
       })
     } else {
-      this.#removeService('manual')
+      this.#removeService('automatic')
     }
 
     this.#createSwitch('Away', 'away', {

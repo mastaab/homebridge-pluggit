@@ -12,11 +12,11 @@
         "placeholder": "e.g. 192.168.0.123 or 192.168.0.0/24",
         "description": "To activate the plugin, either an IP or a network address must be specified."
       },
-      "manualSwitch": {
-        "title": "Manual switch",
+      "automaticSwitch": {
+        "title": "Automatic switch",
         "type": "boolean",
         "default": true,
-        "description": "Shows a separate switch for manual mode. The fan has the same setting as Automatic/Manual. Automations that use the switch stop working when it is removed."
+        "description": "Shows a separate switch for automatic operation. Off is manual mode. The fan has the same setting as Automatic/Manual. Automations that use the switch stop working when it is removed."
       },
       "fireplaceMode": {
         "title": "Fireplace switch",
@@ -31,8 +31,6 @@
         "description": "Adds a switch that runs only the exhaust fan. This creates negative pressure: do not use it with a stove or an open fireplace, as it can draw combustion gases into the house."
       }
     },
-    "required": [
-      "address"
-    ]
+    "required": ["address"]
   }
 }

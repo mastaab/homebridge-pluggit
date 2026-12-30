@@ -20,7 +20,7 @@ import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
 export interface PluggitConfig {
   address: string
   platform: string
-  manualSwitch?: boolean
+  automaticSwitch?: boolean
   fireplaceMode?: boolean
   summerMode?: boolean
 }
@@ -91,12 +91,12 @@ export class PluggitPlatform implements DynamicPlatformPlugin {
     const macAddress = await pluggit.getMacAddress()
     const displayName = `${await pluggit.getSystemName()} (${await pluggit.getUnitType()}, ${macAddress})`
 
-    const { manualSwitch, fireplaceMode, summerMode } = this
+    const { automaticSwitch, fireplaceMode, summerMode } = this
       .config as PluggitConfig
     const components = await pluggit.getInstalledComponents()
     const options = {
       hasBypass: components['Bypass'] ?? false,
-      manualSwitch: manualSwitch ?? true,
+      automaticSwitch: automaticSwitch ?? true,
       fireplaceMode: fireplaceMode ?? false,
       summerMode: summerMode ?? false,
     }

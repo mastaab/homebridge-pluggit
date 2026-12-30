@@ -10,7 +10,7 @@ This is an independent project. It is not affiliated with, endorsed by or suppor
 
 - Fan: 25, 50, 75 and 100 % are the speed levels `1`-`4` of the unit
 - Automatic or manual operation of the fan. Automatic is the demand mode (needs a sensor in the unit) or the week program, whichever was used last.
-- Switches for manual mode, away mode, week program, night mode and manual bypass
+- Switches for automatic operation (off is manual mode), away mode, week program, night mode and manual bypass
 - Optional switches for fireplace mode and summer mode
 - Alarm as a contact sensor, open while there is an alarm. The kind of alarm is in the Homebridge log.
 - Supply (`T2`) and extract (`T3`) temperatures
@@ -32,7 +32,7 @@ Needs Homebridge 2 and Node.js 22, 24 or 26. Set the IP address of the unit, or 
 
 Optional settings:
 
-- `manualSwitch`: `false` removes the switch for manual mode. The fan has the same setting as Automatic/Manual.
+- `automaticSwitch`: `false` removes the switch for automatic operation. The fan has the same setting as Automatic/Manual.
 - `fireplaceMode`: `true` adds a switch that creates overpressure for a limited time.
 - `summerMode`: `true` adds a switch that runs only the exhaust fan. This creates negative pressure: do not use it with a stove or an open fireplace, as it can draw combustion gases into the house.
 
