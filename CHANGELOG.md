@@ -1,6 +1,6 @@
 # homebridge-pluggit
 
-## 2.0.0 (unreleased)
+## 2.0.0 (2027-01-02)
 
 - New standalone package, renamed from `@busse/homebridge-pluggit`. See the README for switching.
 - Needs Homebridge 2 and Node.js 22 or newer
