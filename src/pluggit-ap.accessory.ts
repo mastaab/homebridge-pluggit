@@ -8,7 +8,7 @@ import {
   UnitModeWrite,
 } from './client/index.js'
 import type { PluggitPlatform } from './platform.js'
-import { REFRESH_INTERVAL } from './settings.js'
+import { FAILURES_UNTIL_WARNING, REFRESH_INTERVAL } from './settings.js'
 
 /** Home shows the speed in percent, the unit has the levels 1-4 */
 const PERCENT_PER_LEVEL = 25
@@ -71,6 +71,10 @@ export class PluggitApAccessory {
   #resumeMode?: AutomaticMode
 
   #lastAlarm = 0
+
+  #failedRefreshes = 0
+
+  #isRefreshing = false
 
   readonly #switches: ModeSwitch[] = []
 
@@ -198,11 +202,17 @@ export class PluggitApAccessory {
 
     fanService.setPrimaryService(true)
 
-    setInterval(
-      () =>
-        void this.#oneAtATime(() => this.#refresh(fanService, alarmService)),
-      REFRESH_INTERVAL,
-    )
+    setInterval(() => {
+      // They would pile up while the unit does not answer
+      if (!this.#isRefreshing) {
+        this.#isRefreshing = true
+        void this.#oneAtATime(() =>
+          this.#refresh(fanService, alarmService),
+        ).finally(() => {
+          this.#isRefreshing = false
+        })
+      }
+    }, REFRESH_INTERVAL)
   }
 
   #rememberSpeedLevel(speedLevel: number) {
@@ -336,8 +346,23 @@ export class PluggitApAccessory {
       const activeAlarm = await this.ap.getAlarm()
       this.#logAlarm(activeAlarm)
       alarm.updateCharacteristic(ContactSensorState, activeAlarm > 0 ? 1 : 0)
+      this.#logConnection()
     } catch (error) {
       this.platform.log.debug('Failed to refresh the unit:', error)
+      this.#logConnection(error)
+    }
+  }
+
+  #logConnection(error?: unknown) {
+    if (error === undefined) {
+      if (this.#failedRefreshes >= FAILURES_UNTIL_WARNING) {
+        this.platform.log.info('The unit answers again')
+      }
+
+      this.#failedRefreshes = 0
+    } else if (++this.#failedRefreshes === FAILURES_UNTIL_WARNING) {
+      const reason = error instanceof Error ? error.message : 'unknown error'
+      this.platform.log.warn(`The unit does not answer: ${reason}`)
     }
   }
 

@@ -10,6 +10,8 @@ export type SensorId = 'humidity' | 't1' | 't4'
  * be placed in a different room than the unit itself
  */
 export class PluggitSensorAccessory {
+  #isRefreshing = false
+
   constructor(
     private readonly platform: PluggitPlatform,
     private readonly accessory: PlatformAccessory,
@@ -70,6 +72,12 @@ export class PluggitSensorAccessory {
   }
 
   async #refreshHumidity(service: Service) {
+    if (this.#isRefreshing) {
+      return
+    }
+
+    this.#isRefreshing = true
+
     const { CurrentRelativeHumidity, StatusActive } =
       this.platform.Characteristic
 
@@ -80,6 +88,8 @@ export class PluggitSensorAccessory {
       service.updateCharacteristic(StatusActive, humidity > 0)
     } catch (error) {
       this.platform.log.debug('Failed to refresh humidity:', error)
+    } finally {
+      this.#isRefreshing = false
     }
   }
 

@@ -2,6 +2,9 @@ import { Socket } from 'net'
 import { Netmask } from 'netmask'
 import pLimit, { type LimitFunction } from 'p-limit'
 
+/** 65,534 addresses */
+const MIN_PREFIX = 16
+
 export interface NetScanOptions {
   /** @default: 500 */
   concurrency?: number
@@ -22,7 +25,13 @@ export class NetScan {
     this.#limited = pLimit(concurrency)
     this.#timeout = timeout
 
-    new Netmask(cidr).forEach((ip) => {
+    const network = new Netmask(cidr)
+
+    if (network.bitmask < MIN_PREFIX) {
+      throw new Error(`The network ${cidr} is too large to be searched`)
+    }
+
+    network.forEach((ip) => {
       this.#addresses.push(ip)
     })
   }

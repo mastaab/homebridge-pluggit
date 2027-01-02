@@ -4,6 +4,8 @@
 
 It continues [`@busse/homebridge-pluggit`](https://github.com/bussedev/monorepo) by Philipp Busse, which has not been updated since 2022.
 
+It is tested with an AP310. Support for the AP190 and AP460 comes from the original plugin and has not been tested in this version. Reports are welcome.
+
 This is an independent project. It is not affiliated with, endorsed by or supported by Pluggit.
 
 ## Features

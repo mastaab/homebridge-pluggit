@@ -1,14 +1,22 @@
 {
   "name": "homebridge-pluggit",
   "displayName": "Pluggit AP190/AP310/AP460",
-  "version": "2.0.0",
-  "private": true,
+  "version": "2.1.0-beta.1",
   "description": "Homebridge plugin for Pluggit AP190/AP310/AP460 ventilation units",
   "license": "MIT",
+  "homepage": "https://github.com/mastaab/homebridge-pluggit#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mastaab/homebridge-pluggit.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mastaab/homebridge-pluggit/issues"
+  },
   "type": "module",
   "main": "dist/index.js",
   "keywords": [
     "homebridge-plugin",
+    "supports-hap",
     "pluggit",
     "ventilation",
     "AP190",
@@ -31,7 +39,8 @@
     "lint": "eslint . && prettier --check src test",
     "format": "prettier --write src test",
     "test": "vitest run",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run lint && npm run typecheck && npm test"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -15,7 +15,13 @@ import {
   PluggitSensorAccessory,
   type SensorId,
 } from './pluggit-sensor.accessory.js'
-import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
+import { markAvailable, markUnavailable } from './availability.js'
+import {
+  LAST_RETRY_DELAY,
+  PLATFORM_NAME,
+  PLUGIN_NAME,
+  RETRY_DELAYS,
+} from './settings.js'
 
 export interface PluggitConfig {
   address: string
@@ -24,6 +30,9 @@ export interface PluggitConfig {
   fireplaceMode?: boolean
   summerMode?: boolean
 }
+
+const toMessage = (error: unknown) =>
+  error instanceof Error ? error.message : String(error)
 
 export class PluggitPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service
@@ -48,21 +57,42 @@ export class PluggitPlatform implements DynamicPlatformPlugin {
 
   async bootstrap(): Promise<void> {
     try {
-      const address = (this.config as PluggitConfig).address
+      const { address } = this.config as Partial<PluggitConfig>
 
-      if (/\/\d{1,2}$/.test(address)) {
-        this.log.debug('address is a network address')
-        await this.discoverDevices()
+      if (!address) {
+        this.log.info('Plugin is not configured')
       } else if (isIP(address)) {
         this.log.debug('address is an IP address')
-        await this.handleDiscoveredDevice(address)
+        await this.#retry(() => this.handleDiscoveredDevice(address))
       } else {
-        this.log.info('Plugin is not configured')
+        // Throws if the address is not valid, which a retry does not change
+        const scanner = new NetScan(address)
+        this.log.debug('address is a network address')
+        await this.#retry(() => this.discoverDevices(address, scanner))
       }
-    } catch (error_) {
-      const error =
-        error_ instanceof Error ? error_ : new Error(JSON.stringify(error_))
-      this.log.error(error.message)
+    } catch (error) {
+      this.log.error(toMessage(error))
+    }
+  }
+
+  /** The unit or the network may start later than Homebridge */
+  async #retry(action: () => Promise<void>, attempt = 0): Promise<void> {
+    try {
+      await action()
+    } catch (error) {
+      const delay = RETRY_DELAYS[attempt] ?? LAST_RETRY_DELAY
+      const message = `${toMessage(error)}. Next try in ${delay / 1000} seconds.`
+
+      if (attempt === 0) {
+        this.log.warn(message)
+        this.accessories.forEach((accessory) => {
+          markUnavailable(this.api, accessory)
+        })
+      } else {
+        this.log.debug(message)
+      }
+
+      setTimeout(() => void this.#retry(action, attempt + 1), delay)
     }
   }
 
@@ -71,18 +101,27 @@ export class PluggitPlatform implements DynamicPlatformPlugin {
     this.accessories.push(accessory)
   }
 
-  async discoverDevices(): Promise<void> {
-    const address = (this.config as PluggitConfig).address
-    const scanner = new NetScan(address)
-    this.log.info(`Scanning network ${address} for Pluggit devices...`)
+  async discoverDevices(network: string, scanner: NetScan): Promise<void> {
+    this.log.info(`Scanning network ${network} for Pluggit devices...`)
 
     const addresses = await scanner.scan(502)
+    let found = 0
 
-    this.log.info('Found Pluggit devices:', addresses.join(', '))
-
+    // Other devices can also use this port
     await Promise.all(
-      addresses.map((address) => this.handleDiscoveredDevice(address)),
+      addresses.map(async (address) => {
+        try {
+          await this.handleDiscoveredDevice(address)
+          found++
+        } catch (error) {
+          this.log.warn(`No Pluggit unit at ${address}: ${toMessage(error)}`)
+        }
+      }),
     )
+
+    if (found === 0) {
+      throw new Error(`No Pluggit unit found in ${network}`)
+    }
   }
 
   async handleDiscoveredDevice(ipAddress: string): Promise<void> {
@@ -94,6 +133,14 @@ export class PluggitPlatform implements DynamicPlatformPlugin {
     const { automaticSwitch, fireplaceMode, summerMode } = this
       .config as PluggitConfig
     const components = await pluggit.getInstalledComponents()
+
+    // The humidity sensor is optional, the unit reports 0 if it is not connected.
+    // A known sensor is kept, as a single reading of 0 does not mean it is gone.
+    const hasHumidity =
+      this.#findAccessory(`${macAddress}-humidity`) !== undefined ||
+      (await pluggit.getRelativeHumidity()) > 0
+
+    // Nothing can fail from here on, so a retry never publishes anything twice
     const options = {
       hasBypass: components['Bypass'] ?? false,
       automaticSwitch: automaticSwitch ?? true,
@@ -110,12 +157,7 @@ export class PluggitPlatform implements DynamicPlatformPlugin {
     this.#publishSensor('Outdoor T1', macAddress, pluggit, 't1')
     this.#publishSensor('Exhaust T4', macAddress, pluggit, 't4')
 
-    // The humidity sensor is optional, the unit reports 0 if it is not connected.
-    // A known sensor is kept, as a single reading of 0 does not mean it is gone.
-    if (
-      this.#findAccessory(`${macAddress}-humidity`) ||
-      (await pluggit.getRelativeHumidity()) > 0
-    ) {
+    if (hasHumidity) {
       this.#publishSensor('House Humidity', macAddress, pluggit, 'humidity')
     } else {
       this.log.info('No humidity sensor detected')
@@ -150,6 +192,7 @@ export class PluggitPlatform implements DynamicPlatformPlugin {
     if (existingAccessory) {
       this.log.info(`Restoring existing accessory from cache: ${displayName}`)
 
+      markAvailable(this.api, existingAccessory)
       setup(existingAccessory)
       this.api.updatePlatformAccessories([existingAccessory])
     } else {

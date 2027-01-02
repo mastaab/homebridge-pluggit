@@ -1,5 +1,15 @@
 # homebridge-pluggit
 
+## 2.1.0 (unreleased)
+
+- Search for the unit again if it is not reachable when Homebridge starts. Before, this needed a restart.
+- Show "No Response" in Home until the unit is found, instead of old values
+- Log a warning when the unit stops answering, and when it is back
+- Stop waiting for a connection after 5 seconds, and connect again after a request without an answer
+- Log which other Modbus devices were skipped when searching a network
+- Refuse to search networks with more than 65,534 addresses
+- Add a setting for the name of the plugin
+
 ## 2.0.0 (2027-01-02)
 
 - New standalone package, renamed from `@busse/homebridge-pluggit`. See the README for switching.

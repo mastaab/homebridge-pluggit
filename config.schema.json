@@ -6,6 +6,12 @@
   "schema": {
     "type": "object",
     "properties": {
+      "name": {
+        "title": "Name",
+        "type": "string",
+        "default": "Pluggit",
+        "description": "The name of the plugin in the log."
+      },
       "address": {
         "title": "IP or network address",
         "type": "string",

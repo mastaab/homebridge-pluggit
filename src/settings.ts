@@ -9,3 +9,10 @@ export const PLATFORM_NAME = 'Pluggit'
 export const PLUGIN_NAME = 'homebridge-pluggit'
 
 export const REFRESH_INTERVAL = 5000
+
+/** Milliseconds until the unit is searched again if it was not found at startup */
+export const RETRY_DELAYS = [10_000, 30_000, 60_000]
+export const LAST_RETRY_DELAY = 300_000
+
+/** Failed refreshes in a row until that is logged, a single one is no problem */
+export const FAILURES_UNTIL_WARNING = 3
